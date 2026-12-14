@@ -90,9 +90,9 @@ export function hullMaterial() {
 }
 
 export const gardenScale=level=>1+.19*(level-1)
-export function model(type,low=false,level=1) {
+export function model(type,low=false,level=1,style=0) {
   const extra=level-1
-  const id=type+low+level
+  const id=type+low+level+':'+style
   if(cache.has(id)) return cache.get(id)
   const mesh=new Hull()
   const box=(c,x,y,z,w,h,d,angle=0,rx=0,k=0)=>mesh.add(unit,c,x,y,z,w,h,d,angle,rx,k)
@@ -278,9 +278,43 @@ export function model(type,low=false,level=1) {
       }
     }
   }
+  function residence(n,tower) {
+    const twin=style===2
+    const roof=n*.71+.02
+    if(!twin) disk(steel,.72,roof/2,roof)
+    for(let i=0;i<n;i++) {
+      const y=.36+i*.71,angle=twin?0:i*.29
+      const w=twin?1.64:4.08-i*.045,d=twin?2.78:2.55
+      for(const x of twin?[-1.16,1.16]:[0]) {
+        rounded(steel,x,y,0,w-.32,.73,d-.32,.14,angle)
+        box(glass,x,y,0,w-.18,.44,d-.18,angle,0,3)
+        rounded(pearl,x,y-.27,0,w,.13,d,.06,angle)
+        rounded(white,x,y+.27,0,w+.12,.15,d+.12,.07,angle)
+        for(const sign of [-1,1]) {
+          const z=sign*(d/2-.084)
+          box(i%3?ice:warm,x+Math.sin(angle)*z,y-.16,Math.cos(angle)*z,w-.26,.036,.025,angle,0,1)
+          if(!low) for(let j=-2;j<=2;j++) {
+            const u=j*(w-.24)/5
+            box(silver,x+Math.cos(angle)*u+Math.sin(angle)*z,y,Math.cos(angle)*z-Math.sin(angle)*u,.044,.44,.048,angle)
+          }
+        }
+      }
+      if(twin&&(i===0||i===n-1||i%4===0)) {
+        rounded(gold,0,y,0,1.13,.46,1.05,.09)
+        box(glass,0,y,0,.98,.29,1.07,0,0,3)
+      }
+    }
+    for(const x of twin?[-1.16,1.16]:[0]) {
+      disk(gold,.69,roof,.13,.61,x)
+      disk(glass,.56,roof+.18,.25,.44,x)
+      disk(white,.47,roof+.33,.09,.38,x)
+    }
+    if(tower) aerial(twin?1.16:0,roof+.36,0,1.5)
+  }
   function habitat(tower=false) {
     base(2.18)
     const n=(tower?7:3)+extra*(tower?3:2)
+    if(style) return residence(n,tower)
     const taper=(tower?.81:.5)/(n-1)
     for(let i=0;i<n;i++) deck(1.95-i*taper,.36+i*.71,.65)
     const y=n*.71+.09,r=tower?1.06:1.43

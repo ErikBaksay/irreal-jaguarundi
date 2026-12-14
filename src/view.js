@@ -189,7 +189,7 @@ export function createView(canvas,actions) {
       groups.get(type).push(b)
     }
     for(const b of state.blocks) {
-      add(b.type+':'+b.level,b)
+      add(b.type+':'+b.level+':'+(b.style||0),b)
       if(b.type==='garden') add('glass:'+b.level,b)
       if(b.type==='dock' && ships.length<10) {
         const ship=new T.Mesh(model('ship',low),hull)
@@ -206,9 +206,9 @@ export function createView(canvas,actions) {
       }
     }
     for(const [design,blocks] of groups) {
-      const [type,tier]=design.split(':'),level=Number(tier)||1
+      const [type,tier,style]=design.split(':'),level=Number(tier)||1
       const dome=type==='glass'
-      const m=batch(dome?canopy:model(type,low,level),dome?glass:hull,blocks.length,!dome)
+      const m=batch(dome?canopy:model(type,low,level,Number(style)||0),dome?glass:hull,blocks.length,!dome)
       m.userData.blocks=blocks
       blocks.forEach((b,i)=>{
         dummy.scale.setScalar(dome?gardenScale(level):1)
@@ -427,7 +427,7 @@ export function createView(canvas,actions) {
   return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
     photograph,fly,stopTour,
     assemble(b) {
-      assembly.start(b,model(b.type,low,b.level))
+      assembly.start(b,model(b.type,low,b.level,b.style))
     },
     capture() {
       renderer.render(scene,camera)

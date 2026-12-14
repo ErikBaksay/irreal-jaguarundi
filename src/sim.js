@@ -15,6 +15,8 @@ export const modules = {
   hotel: {name:'Resort', cost:3200, metal:160, power:-30, cash:1400, tech:125, beside:'dock', info:'Luxury orbital suites earn 1,400 credits per cycle. Link to a spaceport for a tourism bonus.'},
   beacon: {name:'Star gate', cost:6500, metal:360, power:-72, tech:200, cash:3200, info:'Opens an interstellar trade route worth 3,200 credits per cycle.'},
 }
+export const styles=['Orbit','Helix','Twins']
+export const canStyle=type=>['habitat','tower','hotel'].includes(type)
 export const types = Object.keys(modules).slice(1)
 export const key = (x,z) => x+','+z
 export const dirs = [[1,0],[0,1],[-1,0],[0,-1]]
@@ -259,6 +261,7 @@ export function loadSave(raw) {
   }
   s.blocks.forEach((b,i)=>{
     if((i?!types.includes(b.type):b.off)||![1,2,3].includes(b.level)||![0,1,2,3].includes(b.rot)||
+      (b.style!==undefined&&(!canStyle(b.type)||!Number.isInteger(b.style)||!styles[b.style]))||
       (b.paint!==undefined&&(typeof b.paint!=='string'||!/^#[0-9a-f]{6}$/i.test(b.paint)))||
       (b.route!==undefined&&(b.type!=='dock'||!Number.isInteger(b.route)||!trades[b.route]))||
       !Number.isSafeInteger(b.x)||!Number.isSafeInteger(b.z)||typeof b.priority!=='boolean'||typeof b.off!=='boolean')

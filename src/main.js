@@ -176,6 +176,8 @@ function panel() {
   if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
   const lines=n.transit.lines.filter(l=>l.a===b||l.b===b)
   body+=button('highways','Space highways · '+lines.length+'/4 '+icon(ChevronRight),'rowBtn')
+  if(sim.canStyle(b.type)) body+='<div class="actions" aria-label="Architecture">'+sim.styles.map((name,i)=>
+    button('style:'+i,name,i===(b.style||0)?'soft active':'soft')).join('')+'</div>'
   body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
     button('copyPaint','Match type','soft')+button('clearPaint','Reset','soft')+'</div>'
   body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+tool('rotate',RotateCw,'Rotate module')
@@ -485,6 +487,10 @@ function act(action) {
     sim.removeLine(s,Number(t))
     dialog.close()
     finish('Highway removed')
+  }
+  if(a==='style'&&sim.canStyle(b.type)) {
+    b.style=Number(t)
+    finish()
   }
   if(a==='clearPaint'||a==='copyPaint') {
     if(a==='clearPaint') delete b.paint
