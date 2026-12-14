@@ -1,0 +1,481 @@
+import './style.css'
+import {createElement,Coins,Layers,Users,Zap,Leaf,Atom,Box,Settings2,Volume2,VolumeX,CircleHelp,
+  Crosshair,RotateCcw,RotateCw,Plus,Minus,ChartNoAxesCombined,ArrowLeftRight,Orbit,Pause,Play,
+  X,ChevronRight,ChevronLeft,Lock,MoveUp,Flag,Check,Focus,Power,Trash2,ArrowRight,Download,Pin,
+  Upload,Camera,TriangleAlert,Monitor,Clock3,FlaskConical,Star,Maximize2,Grid2X2} from 'lucide'
+import * as sim from './sim.js'
+import {createView} from './view.js'
+
+const $=id=>document.getElementById(id)
+const {modules,types}=sim
+const icons=new Map()
+function icon(i) {
+  if(!icons.has(i)) icons.set(i,createElement(i,{'aria-hidden':'true'}).outerHTML)
+  return icons.get(i)
+}
+const button=(act,content,cls='',label='')=>`<button data-act="${act}" class="${cls}" ${label?'title="'+label+'" aria-label="'+label+'"':''}>${content}</button>`
+const tool=(act,i,title,extra='')=>button(act,icon(i),'icon '+extra,title)
+const line=(a,b)=>'<div class="line"><span>'+a+'</span><span>'+b+'</span></div>'
+const num=n=>Math.floor(n+1e-7).toLocaleString('en-US')
+const compact=n=>n>=100000?(n/1000).toFixed(0)+'k':num(n)
+const signed=n=>(n>0?'+':'')+Number(n.toFixed(1)).toLocaleString('en-US')
+const resources={
+  cash:[Coins,'Credits','#ffce71'],alloy:[Layers,'Alloy','#b4c7e4'],power:[Zap,'Power','#ffd872'],
+  crew:[Users,'Residents','#8ad8ff'],food:[Leaf,'Food','#89eeb1'],science:[Atom,'Science','#c6a9ff'],ore:[Box,'Ore','#efaa7b'],
+}
+const value=(k,v)=>`<span class="value"><span style="display:inline-flex;color:${resources[k][2]}">${icon(resources[k][0])}</span>${v}</span>`
+const cost=c=>'<span class="price">'+value('cash',num(c.cash))+value('alloy',num(c.alloy))+'</span>'
+const heading=(title,act='close')=>'<div class="title"><h2>'+title+'</h2>'+tool(act,X,'Close')+'</div>'
+const key='irreal-jaguarundi.'
+function read(k) { try{return localStorage.getItem(key+k)}catch{return null} }
+function store(k,v) {
+  try{localStorage.setItem(key+k,v)}
+  catch{notice('Storage unavailable. Export your station to keep it.')}
+}
+let timer
+function notice(msg) {
+  $('message').textContent=msg
+  clearTimeout(timer)
+  timer=setTimeout(()=>$('message').textContent='',2900)
+}
+let sound=read('sound')==='on',audio
+function ping(high=false) {
+  if(!sound||!window.AudioContext) return
+  audio??=new AudioContext()
+  for(const [i,pitch] of (high?[523,784,1046]:[440]).entries()) {
+    const tone=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+i*.09
+    tone.frequency.value=pitch
+    gain.gain.setValueAtTime(.034,t)
+    gain.gain.exponentialRampToValueAtTime(.0001,t+(high?.6:.18))
+    tone.connect(gain).connect(audio.destination)
+    tone.start(t)
+    tone.stop(t+.7)
+  }
+}
+let s,net,n,view,speed=1,page=0,choice=null,selected=null,rotation=0,preview=null,photo=false,pinned=false
+let quality=read('quality')||'Auto',fraction=0,lastTime=0,broken=false
+const slot=()=>s.sandbox?'sandbox':'campaign'
+function save() { if(s&&!broken) store(slot(),JSON.stringify(s)) }
+function begin(sandbox,station) {
+  const name=sandbox?'sandbox':'campaign'
+  broken=pinned=photo=false
+  try {
+    s=station||(read(name)?sim.loadSave(read(name)):sim.start(sandbox))
+  } catch {
+    broken=true
+    s=sim.start(sandbox)
+    notice('Unreadable save. Export this session or start a new station.')
+  }
+  store('mode',name)
+  speed=1
+  fraction=page=rotation=0
+  choice=selected=preview=null
+  $('modal').close()
+  update(true)
+  view.choose(null,null,0)
+  tray()
+  save()
+}
+function update(reset=false) {
+  net=sim.network(s)
+  n=sim.stats(s,net)
+  view.rebuild(s,net,n,reset)
+  hud()
+  panel()
+  hint()
+}
+function hud(controls=true) {
+  $('stock').innerHTML=['cash','alloy','power','crew','food','science'].map(k=>{
+    const [glyph,label,color]=resources[k]
+    let main=compact(s[k]),small=signed(n[k]||0)+'/cy',cls=n[k]<0?'neg':''
+    if(k==='power') {
+      main=n.demand+'<b> / '+n.power+'</b>'
+      small=signed(n.power-n.demand)+' MW'
+      cls=n.power<n.demand?'neg':''
+    }else if(k==='crew') {
+      main=s.crew+'<b> / '+n.beds+'</b>'
+      small='Residents'
+      cls='neutral'
+    }
+    return `<button data-act="station" title="${label} · Station overview" aria-label="${label}" style="--color:${color}">${icon(glyph)}<strong class="${cls}">${main}</strong><small class="${cls}">${small}</small></button>`
+  }).join('')
+  if(controls) $('menu').innerHTML=tool('sound',sound?Volume2:VolumeX,'Sound')+tool('help',CircleHelp,'How to play')+tool('settings',Settings2,'Settings')
+  const m=sim.mission(s,n), ready=m.done&&!s.sandbox
+  $('objective').classList.toggle('ready',ready)
+  $('objective').innerHTML=s.sandbox?`<span class="eyebrow">${icon(Orbit)}Sandbox</span><strong>Free construction</strong><span class="sub">Unlimited building materials</span>`:
+    `<span class="eyebrow">${icon(ready?Check:Flag)}${ready?'Claim reward':'Objective '+String(s.stage+1).padStart(2,'0')}</span>
+    <strong>${m.title}</strong><span class="sub">${ready?cost(m):m.desc+'<span>'+Math.min(m.value,m.target)+'/'+m.target+'</span>'}</span>
+    <span class="progress"><i style="width:${Math.min(100,m.value*100/m.target)}%"></i></span>`
+  const warn=(a,t)=>button(a,icon(TriangleAlert)+t)
+  $('alerts').innerHTML=(n.power<n.demand?warn('station','Power deficit'):'')+
+    (!s.sandbox&&n.food<0&&s.food<-n.food?warn('trade','Food running low'):'')+
+    (n.efficiency<.999?warn('station','Foundry needs ore'):'')
+  const date=`${icon(Clock3)} Cycle ${String(1+Math.floor(s.time/60)).padStart(3,'0')}<small>${String(s.time%60).padStart(2,'0')}s</small>`
+  if(!controls) {
+    $('clock').firstChild.innerHTML=date
+    return
+  }
+  $('clock').innerHTML='<div class="sub">'+date+'</div>'+
+    button('pause',icon(speed?Pause:Play),'speed '+(!speed?'on':''),speed?'Pause':'Resume')+
+    [1,2,4].map(v=>button('speed:'+v,v+'×','speed '+(speed===v?'on':''))).join('')
+}
+function tray() {
+  const entries=page?types.slice(7):types.slice(0,7)
+  const more=button('more',icon(page?ChevronLeft:Grid2X2)+(page?'Back':'More'),'tile',page?'Basic modules':'More modules')
+  $('bar').innerHTML=entries.map((t,i)=>{
+    const d=modules[t],locked=sim.locked(s,t)
+    return button('choose:'+t,`<em>${locked?icon(Lock):i+1}</em><img src="${view.images[t]}" alt="">${d.name}`,'tile '+(choice===t?'chosen':''),d.name)
+  }).join('')+more
+}
+function hint() {
+  document.body.classList.toggle('placing',!!choice)
+  const t=choice||preview, d=modules[t]
+  if(!d) return $('hint').replaceChildren()
+  const price=sim.locked(s,t)?value('science',d.tech):s.sandbox?'':cost(sim.price(t))
+  $('hint').innerHTML='<div class="glass"><b>'+d.name+'</b>'+price+
+    (d.power?value('power',signed(d.power)+' MW'):'')+
+    (choice?'Tap + to build'+tool('pin',Pin,'Keep building',pinned?'active':'')+tool('rotate',RotateCw,'Rotate preview')+tool('cancel',X,'Cancel'):'')+
+    '<small>'+d.info+'</small></div>'
+}
+$('bar').addEventListener('pointerover',e=>{
+  if(e.pointerType!=='mouse'||choice) return
+  preview=e.target.closest('button')?.dataset.act.split(':')[1]
+  hint()
+})
+$('bar').onpointerleave=()=>{preview=null;hint()}
+function panel() {
+  const b=selected
+  $('panel').hidden=!b
+  if(!b) return
+  const d=modules[b.type],active=n.active.has(b),boost=n.active.get(b)>b.level
+  const status=b.off?'Disabled':!active?'Needs power':b.type==='forge'&&n.efficiency<1?'Low ore':boost?'Linked · +25%':'Operational'
+  const f=n.active.get(b)||0
+  let body='<p>'+d.info+'</p>'+line('Status','<span class="'+(active?'positive':'neg')+'">'+status+'</span>')
+  if(d.power) body+=line('Power',value('power',signed(d.power*b.level)+' MW'))
+  for(const k of ['cash','beds','food','science','ore','alloy','input']) if(d[k]) {
+    const r=k==='beds'?'crew':k==='input'?'ore':k
+    const amount=d[k]*f*(d.input?n.efficiency:1)*(k==='input'?-1:1)
+    body+=line(k==='beds'?'Housing':resources[r][1]+' / cycle',value(r,signed(amount)))
+  }
+  if(b.type==='dock') {
+    body+=button('routes','Auto trade · '+(b.route===undefined?'Off':routeName(b.route)),'primary')
+    body+=button('trade','Trade goods','rowBtn')
+  }
+  if(b.type==='lab') body+=button('tech','Research designs','primary')
+  if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
+  body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+tool('rotate',RotateCw,'Rotate module')
+  if(b.type!=='core') body+=tool('toggle',Power,b.off?'Enable':'Disable',b.off?'neg':'')+
+    (d.power<0?tool('priority',Star,b.priority?'Normal priority':'Prioritize power',b.priority?'active':''):'')+tool('remove',Trash2,'Recycle','neg')
+  body+='</div>'
+  $('panel').innerHTML=heading(d.name,'cancel')+'<div class="eyebrow" style="margin-top:7px">Level '+b.level+' · '+b.x+', '+b.z+'</div>'+body
+}
+function select(b,type=null) {
+  if(!type) pinned=false
+  choice=type
+  selected=b
+  rotation=0
+  preview=null
+  view.choose(choice,selected,rotation)
+  tray()
+  panel()
+  hint()
+}
+function finish(msg,refresh=true) {
+  if(refresh) update()
+  save()
+  if(msg) notice(msg)
+}
+function site(b) {
+  if(!choice) return
+  const error=sim.build(s,choice,b.x,b.z,rotation)
+  if(error) return notice(error)
+  const name=modules[choice].name
+  if(!pinned&&!keys.has('shift')) select(null)
+  ping(true)
+  finish(name+' constructed')
+}
+function modal(title,body) {
+  const el=$('modal')
+  el.innerHTML=heading(title)+body
+  if(!el.open) el.showModal()
+  el.scrollTop=0
+}
+function overview() {
+  const stock=Object.entries(resources).map(([k,[,name]])=>{
+    const rate=k==='crew'?n.beds+' homes':k==='power'?n.power+' MW':signed(n[k])+' / cy'
+    const amount=k==='power'?n.demand+' MW needed':num(s[k])
+    return line(value(k,name),amount+'　<small>'+rate+'</small>')
+  }).join('')
+  modal('Station overview','<div class="eyebrow">'+slot()+' · '+s.blocks.length+' modules</div>'+stock+
+    '<p>'+n.active.size+' online · '+n.linked+' linked · '+n.docks+' arrival capacity</p>'+
+    (n.demand>n.power?'<p class="neg">Add solar arrays or disable a consumer. The star on a module gives it first access to power.</p>':'')+
+    (n.efficiency<1?'<p class="neg">Add extractors or import ore to supply your foundries.</p>':'')+
+    '<div class="actions">'+button('trade','Trade','soft')+button('tech','Technology','soft')+button('help','Guide','soft')+'</div>')
+}
+function trade() {
+  modal('Spaceport exchange',(n.docks?'<p>Trade instantly at any powered spaceport.</p>':'<p class="neg">A powered spaceport is required to trade.</p>')+
+    sim.trades.map(({from,to,amount,gain},i)=>button('swap:'+i,value(from,amount+' '+resources[from][1])+icon(ArrowRight)+value(to,gain+' '+resources[to][1]),'rowBtn')).join('')+
+    '<div class="eyebrow">In storage</div>'+line(value('cash',num(s.cash)),value('alloy',num(s.alloy)))+line(value('food',num(s.food)),value('ore',num(s.ore)))+'<p id="feedback">Select a spaceport on the station to automate a trade.</p>')
+}
+function routeName(i) {
+  const {from,to}=sim.trades[i]
+  return from==='cash'?'Buy '+resources[to][1]:'Sell '+resources[from][1]
+}
+function routes() {
+  modal('Auto trade','<p>Each cycle this spaceport attempts one shipment per level. Shipments need power and sufficient stock. The first ports built trade first.</p>'+
+    sim.trades.map(({from,to,amount,gain},i)=>button('route:'+i,routeName(i)+value(from,amount)+icon(ArrowRight)+value(to,gain)+
+      icon(selected.route===i?Check:ChevronRight),'rowBtn')).join('')+
+    '<div class="actions">'+button('route:off','Stop auto trade','soft')+'</div>')
+}
+function tech() {
+  modal('Technology','<p>Build research labs to unlock advanced designs. Once unlocked, designs appear under More.</p>'+
+    line(value('science',num(s.science)+' science'),signed(n.science)+' / cycle')+
+    types.filter(t=>modules[t].tech).map(t=>button('design:'+t,`<img src="${view.images[t]}" alt=""><span>${modules[t].name}</span>`+
+      (sim.locked(s,t)?value('science',modules[t].tech):icon(Check))+icon(ChevronRight),'rowBtn')).join(''))
+}
+function design(t) {
+  const d=modules[t], locked=sim.locked(s,t)
+  modal(d.name,`<img src="${view.images[t]}" style="display:block;margin:auto;width:160px" alt=""><p>${d.info}</p>`+
+    line('Build cost',cost(sim.price(t)))+line('Power',signed(d.power)+' MW')+
+    (locked?line('Science',num(s.science)+' / '+d.tech):'')+
+    '<div class="actions">'+button('tech','Technology','soft')+button(locked?'unlock:'+t:'choose:'+t,locked?'Unlock':'Build','primary')+'</div><p id="feedback"></p>')
+}
+function settings() {
+  const row=(a,i,title,end=icon(ChevronRight))=>button(a,'<span class="value">'+icon(i)+title+'</span>'+end,'rowBtn')
+  modal('Station settings',
+    row('help',CircleHelp,'How to play')+row('quality',Monitor,'Graphics',quality)+row('sound',sound?Volume2:VolumeX,'Sound',sound?'On':'Off')+
+    row('photo',Camera,'Photo mode')+(document.fullscreenEnabled?row('fullscreen',Maximize2,'Toggle fullscreen'):'')+
+    '<div class="eyebrow">'+slot()+' · Autosave</div><p>Campaign and sandbox use separate local saves on this device.</p>'+
+    row('switch',Orbit,s.sandbox?'Play campaign':'Open sandbox')+row('export',Download,'Export save')+row('import',Upload,'Import save')+
+    button('restart','Restart '+slot(),'rowBtn neg')+'<p>Irreal Jaguarundi · <a href="./third-party.txt" target="_blank" rel="noopener">Open source notices</a></p>')
+}
+function guide() {
+  modal('Flight manual',`<h3>Build an orbital city</h3>
+    <p>Pick a design below, then a glowing + beside the station. Pin the design for repeated builds. Corridors form automatically. Select any building to inspect, rotate, upgrade or recycle it. Leave a path to Command.</p>
+    <h3>Keep the station running</h3>
+    <p>One cycle lasts 60 seconds at 1×. Each resident pays 12 credits and eats one food per cycle. Powered spaceports bring two people every five seconds when there are homes and food. Shortages drive people away.</p>
+    <p>Power runs in build order, with starred modules first. Add solar arrays or disable a module to recover. Command always makes some credits and alloy.</p>
+    <h3>Plan connections</h3>
+    <p>Extractors collect ore. Foundries turn it into alloy. Put them side by side for 25% more throughput. Inspect modules for other pairing bonuses. Each upgrade adds one base level of capacity and power use.</p>
+    <p>Claim objectives for rewards. Research unlocks designs under More. Once the star gate opens, population contracts continue indefinitely. Sandbox gives free construction and a fixed population.</p>
+    <h3>Camera & controls</h3>
+    <p>Drag to pan. Right-drag or Shift-drag to orbit. Scroll to zoom. On touchscreens, pinch, twist or slide two fingers vertically. Swipe the build tray for more designs.</p>
+    <p>WASD to pan · Q/E to orbit · F to frame · R to rotate · Space to pause · 1–7 to build · Esc to cancel · H for photo mode.</p>`)
+}
+function objective() {
+  if(s.sandbox) return guide()
+  const m=sim.mission(s,n)
+  modal(m.title,'<div class="eyebrow">Objective '+(s.stage+1)+'</div><p>'+m.desc+'. Counted modules must be online.</p>'+
+    line('Progress',Math.min(m.value,m.target)+' / '+m.target)+line('Reward',cost(m))+
+    '<div class="actions">'+button('help','Flight manual','soft')+(m.done?button('claim','Claim reward','primary'):button('close','Continue','primary'))+'</div>')
+}
+let pending
+function act(action) {
+  const [a,t]=action.split(':'), b=selected, dialog=$('modal')
+  if(a==='close') dialog.close()
+  if(a==='station') overview()
+  if(a==='help') guide()
+  if(a==='settings') settings()
+  if(a==='missions') objective()
+  if(a==='trade') trade()
+  if(a==='pin') {pinned=!pinned;hint()}
+  if(a==='routes') routes()
+  if(a==='route') {
+    if(t==='off') delete b.route
+    else b.route=Number(t)
+    dialog.close()
+    finish('Trade route updated')
+  }
+  if(a==='tech') tech()
+  if(a==='design') design(t)
+  if(a==='swap') {
+    const err=sim.trade(s,Number(t))
+    if(!err) {finish();trade()}
+    $('feedback').textContent=err||'Trade complete'
+  }
+  if(a==='unlock') {
+    const err=sim.unlock(s,t)
+    if(err) return $('feedback').textContent=err
+    ping(true)
+    tray()
+    finish()
+    design(t)
+  }
+  if(a==='claim') {
+    const err=sim.claim(s)
+    if(err) return
+    dialog.close()
+    ping(true)
+    finish('Reward received')
+    if(s.stage===sim.mission(s,n).total) modal('Beyond the horizon','<p>Your city has opened its first interstellar route. The campaign is complete. Keep building to welcome new settlers from across the stars.</p>'+button('close','Keep expanding','primary'))
+  }
+  if(a==='pause'||a==='speed') {
+    speed=a==='pause'?(speed?0:1):Number(t)
+    hud()
+  }
+  if(a==='sound') {
+    sound=!sound
+    store('sound',sound?'on':'off')
+    if(dialog.open) settings()
+    hud()
+  }
+  if(a==='quality') {
+    quality=({Auto:'Eco',Eco:'Ultra',Ultra:'Auto'})[quality]
+    store('quality',quality)
+    view.setQuality(quality)
+    settings()
+  }
+  if(a==='fullscreen') {
+    dialog.close()
+    const result=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+    result.catch(()=>notice('Fullscreen unavailable'))
+  }
+  if(a==='photo') {
+    dialog.close()
+    select(null)
+    photo=!photo
+    $('hud').hidden=$('labels').hidden=photo
+    $('restore').hidden=!photo
+  }
+  if(a==='switch') {save();begin(!s.sandbox)}
+  if(a==='restart') modal('Restart '+slot()+'?','<p>This replaces your current '+slot()+' save. Export it first to keep a copy.</p><div class="actions">'+button('close','Cancel','soft')+button('reset','Restart','danger')+'</div>')
+  if(a==='reset') begin(s.sandbox,sim.start(s.sandbox))
+  if(a==='export') {
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([JSON.stringify(s)],{type:'application/json'}))
+    link.download='irreal-jaguarundi-'+slot()+'.json'
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+  }
+  if(a==='import') $('import').click()
+  if(a==='load') begin(pending.sandbox,pending)
+  if(a==='choose') {
+    if(sim.locked(s,t)) return design(t)
+    dialog.close()
+    page=Number(types.indexOf(t)>=7)
+    select(null,choice===t?null:t)
+  }
+  if(a==='more') {
+    page=1-page
+    select(null)
+    $('bar').scrollLeft=0
+  }
+  if(a==='cancel') select(null)
+  if(a==='rotate') {
+    if(choice) {
+      rotation=(rotation+1)%4
+      view.choose(choice,null,rotation)
+      notice('Orientation '+rotation*90+'°')
+    } else if(b) {
+      b.rot=(b.rot+1)%4
+      finish()
+    }
+  }
+  if(a==='focus'&&b) view.focus(b)
+  if(a==='toggle'||a==='priority') {
+    const prop=a==='toggle'?'off':'priority'
+    b[prop]=!b[prop]
+    finish()
+  }
+  if(a==='upgrade') {
+    const err=sim.upgrade(s,b)
+    if(err) return notice(err)
+    ping(true)
+    finish('Upgraded to level '+b.level)
+  }
+  if(a==='remove') modal('Recycle '+modules[b.type].name+'?',(s.sandbox?'':line('Recovered materials',cost(sim.salvage(b))))+
+    '<div class="actions">'+button('close','Cancel','soft')+button('recycle','Recycle','danger')+'</div>')
+  if(a==='recycle') {
+    dialog.close()
+    const err=sim.recycle(s,b)
+    if(err) return notice(err)
+    select(null)
+    finish('Module recycled')
+  }
+  if(a==='left'||a==='right') view.orbit((a==='left'?-1:1)*Math.PI/4)
+  if(a==='in'||a==='out') view.dolly(a==='in'?.8:1.25)
+  if(a==='frame') view.frame()
+  ping()
+}
+$('import').onchange=async e=>{
+  const file=e.target.files[0]
+  e.target.value=''
+  if(!file) return
+  try {
+    if(file.size>5e6) throw Error()
+    pending=sim.loadSave(await file.text())
+    modal('Import station?','<p>Replace your '+(pending.sandbox?'sandbox':'campaign')+' save with this station of '+pending.blocks.length+' modules?</p><div class="actions">'+button('close','Cancel','soft')+button('load','Import','primary')+'</div>')
+  }catch{modal('Invalid save','<p>Choose an Irreal Jaguarundi save exported from this game.</p>')}
+}
+document.addEventListener('click',e=>{
+  const target=e.target.closest('[data-act]')
+  if(target) act(target.dataset.act)
+})
+$('modal').addEventListener('click',e=>{
+  if(e.target!==$('modal')) return
+  const r=e.target.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom) $('modal').close()
+})
+const keys=new Set()
+addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey||$('modal').open||!view) return
+  const k=e.key.toLowerCase()
+  if(e.repeat) return
+  if(k===' '&&document.activeElement?.matches('button:focus-visible')) return
+  keys.add(k)
+  const shortcut=({escape:photo?'photo':'cancel',' ':'pause',f:'frame',h:'photo',r:'rotate','+':'in','-':'out'})[k]
+  if(shortcut) {e.preventDefault();act(shortcut)}
+  if(!photo&&/^[1-7]$/.test(k)) $('bar').querySelectorAll('[data-act^="choose"]')[+k-1]?.click()
+})
+addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
+addEventListener('blur',()=>keys.clear())
+addEventListener('pagehide',save)
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden) save()
+  lastTime=0
+})
+function loop(now) {
+  requestAnimationFrame(loop)
+  const dt=lastTime?Math.min((now-lastTime)/1000,.5):0
+  if(dt>0 && dt<.015) return
+  lastTime=now
+  if(document.hidden||$('modal').open) {keys.clear();return}
+  const move=(a,b)=>Number(keys.has(a))-Number(keys.has(b))
+  if(keys.size) {
+    view.pan(move('a','d')*420*dt,move('w','s')*420*dt)
+    view.orbit(move('e','q')*dt*1.6)
+  }
+  fraction+=dt*speed
+  if(fraction>=1) {
+    while(fraction>=1) {
+      fraction--
+      sim.tick(s,net)
+      if(s.time%10===0) save()
+    }
+    n=sim.stats(s,net)
+    hud(false)
+    if(selected?.type==='forge') panel()
+  }
+  view.animate(s.time+fraction,dt)
+}
+$('tools').innerHTML='<div class="stack glass">'+tool('station',ChartNoAxesCombined,'Station overview')+tool('trade',ArrowLeftRight,'Spaceport exchange')+
+  tool('tech',FlaskConical,'Technology')+'</div><div class="stack glass">'+tool('in',Plus,'Zoom in','desktop')+tool('out',Minus,'Zoom out','desktop')+
+  '<hr class="desktop">'+tool('left',RotateCcw,'Orbit left')+tool('right',RotateCw,'Orbit right')+tool('frame',Crosshair,'Frame station')+'</div>'
+try {
+  view=createView($('space'),{site,select})
+  view.setQuality(quality)
+  begin(read('mode')==='sandbox')
+  $('hud').hidden=true
+  await Promise.all([document.fonts.ready,new Promise(resolve=>{
+    const img=new Image()
+    img.onload=img.onerror=resolve
+    img.src='./orbit.png'
+  })])
+  view.animate(s.time,0)
+  $('splash').remove()
+  $('hud').hidden=false
+  requestAnimationFrame(loop)
+} catch(err) {
+  $('splash').textContent='Unable to start. Enable WebGL 2 and hardware acceleration, then reload.'
+  console.error(err)
+}
