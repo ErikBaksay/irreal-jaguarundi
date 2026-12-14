@@ -19,6 +19,8 @@ Run `npm test` for the economy and progression tests. Use `npm run build` and `n
 - Select a module to inspect, rotate, prioritize, upgrade, disable or recycle it. Select a spaceport to set an automatic trade.
 - Drag to pan, right-drag to orbit and scroll to zoom. On touchscreens use two fingers to twist, tilt or pinch.
 - Use WASD to pan, Q/E to orbit, F to frame, R to rotate, Space to pause, Esc to cancel and H for photo mode.
+- The camera button starts a flyover. Drag to take control, save a PNG without the interface, or visit Meridian to explore a second city. Your station pauses during a visit. Exit to restore your original view.
+- Turn on sound for a synthesized ambient score and interface cues.
 - Settings includes a flight manual, graphics presets and JSON import/export. Saves are local to the current browser and origin. Export before switching devices or moving to a different domain.
 
 ## GitHub Pages

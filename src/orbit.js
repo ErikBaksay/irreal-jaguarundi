@@ -35,6 +35,34 @@ function starMap() {
   return new T.CanvasTexture(tile)
 }
 
+// Bake clustered lights once so mipmaps merge distant streets into a glow.
+function cityMap() {
+  const tile=document.createElement('canvas')
+  tile.width=tile.height=512
+  const ctx=tile.getContext('2d')
+  const random=T.MathUtils.seededRandom
+  random(372)
+  ctx.fillRect(0,0,512,512)
+  ctx.globalCompositeOperation='lighter'
+  ctx.fillStyle='white'
+  for(let i=0;i<120;i++) {
+    const x=512*random(), y=512*random(), size=4+random()**3*16
+    for(let arm=0;arm<5;arm++) {
+      let a=random()*Math.PI*2, u=x, v=y
+      for(let j=0;j<size;j++) {
+        a+=(random()-.5)*.8
+        u+=1.25*Math.cos(a)
+        v+=1.25*Math.sin(a)
+        ctx.globalAlpha=.025
+        ctx.fillRect(u-2,v-2,4,4)
+        ctx.globalAlpha=.25+.75*random()
+        ctx.fillRect(u+random()*3-2,v+random()*3-2,1.3,1.3)
+      }
+    }
+  }
+  return new T.CanvasTexture(tile)
+}
+
 export function createOrbit(renderer,scene,camera) {
   const loader=new T.TextureLoader()
   const stars=starMap()
@@ -50,7 +78,7 @@ export function createOrbit(renderer,scene,camera) {
   const clock={value:0}
   const material=new T.ShaderMaterial({
     uniforms:{
-      surfaceMap,dustMap,stars:{value:prepare(stars)},clock,
+      surfaceMap,dustMap,stars:{value:prepare(stars)},cities:{value:prepare(cityMap())},clock,
       ...planet,lightDir:{value:sunlight},lens:{value:camera.projectionMatrixInverse},pose:{value:camera.matrixWorld},
     },
     depthWrite:false,
@@ -112,7 +140,7 @@ export function createOrbit(renderer,scene,camera) {
 const fragmentShader=`
   varying vec3 direction;
   uniform vec3 lightDir;
-  uniform sampler2D surfaceMap,dustMap,stars;
+  uniform sampler2D surfaceMap,dustMap,stars,cities;
   uniform float clock;
   uniform vec3 nadir;
   uniform float horizon;
@@ -170,6 +198,7 @@ const fragmentShader=`
       vec3 albedo=mix(vec3(.58,.42,.37),vec3(1.,.79,.58),band);
       vec3 lit=albedo*band*pow(max(day,0.),.57);
       sky=vec3(.022,.044,.09)*band+lit+rim*(.06+smoothstep(-.4,.4,day)*.8)*vec3(1.,.64,.42);
+      sky+=rim*rim*mix(vec3(.05,.12,.19),vec3(.62,.42,.23),smoothstep(-.48,.1,day));
     }
     // Intersect an inclined annulus. Back arcs disappear behind the globe.
     float plane=dot(body,pole)/dot(d,pole);
@@ -181,6 +210,7 @@ const fragmentShader=`
       float stripes=.64+.11*sin(dist*23.)*(1.-smoothstep(.06,.17,pixel))
                        +.14*sin(dist*84.)*(1.-smoothstep(.01,.05,pixel));
       float ice=smoothstep(1.24,1.62,dist)*(1.-smoothstep(2.28,2.66,dist));
+      stripes+=.24*(1.-smoothstep(.0,.07+pixel,abs(dist-2.02)));
       ice*=smoothstep(.022,.048,abs(dist-2.11))*(1.-.6*smoothstep(2.22,2.25,dist));
       sky=mix(sky,vec3(.97,.79,.63)*stripes*(.08+.92*shadow),ice*.76);
     }
@@ -211,6 +241,9 @@ const fragmentShader=`
     vec2 uv=pos*2.32+.55;
     uv+=.068*sin(uv.yx*6.+1.4)+.039*sin(uv.xy*9.);
     vec3 land=texture2D(surfaceMap,uv).rgb;
+    // Green coastal shallows and lowlands, excluding the deep blue and cloud tops.
+    float coast=smoothstep(-.08,.015,land.g-land.b)*smoothstep(.01,.08,land.g-land.r);
+    float streets=texture2D(cities,pos*2.7+.13).r;
     vec2 storm=mat2(.83,.56,-.56,.83)*uv*1.8;
     float cloud=texture2D(surfaceMap,storm+.21).r;
     land=mix(land,vec3(.79,.88,1.),cloud*cloud*.42);
@@ -219,6 +252,8 @@ const fragmentShader=`
     vec3 air=mix(vec3(.048,.22,.52),vec3(.31,.77,1.),day);
     float light=exp(-sunDistance*6.);
     ocean+=gold*light*(.09+land.r*.55);
+    float dusk=1.-smoothstep(-.62,-.06,dot(n,lightDir));
+    ocean+=vec3(1.,.55,.18)*streets*coast*dusk*(1.-cloud*.8)*1.8;
     return mix(ocean*.86,air+vec3(.72,.36,.15)*light,pow(rim,2.7)*.85);
   }
 
@@ -238,6 +273,9 @@ const fragmentShader=`
       float curtain=texture2D(dustMap,vec2(d.z*2.+d.x+clock*.003,.44+height*1.5)).g;
       float aurora=exp(-abs(height)*43.)*smoothstep(.001,.022,altitude);
       col+=vec3(.02,.85,.61)*aurora*(.08+curtain*1.4);
+      float fold=height-.003*sin(flow*7.+curtain*3.);
+      float threads=.5+.5*sin(flow*36.+sin(flow*13.)*3.+height*28.);
+      col+=vec3(.06,.94,.68)*curtain*aurora*(.58*exp(-abs(fold)*310.)+.23*threads);
       col+=vec3(.03,.24,.68)*exp(-altitude*45.);
     }
     float light=exp(-sep*6.);

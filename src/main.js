@@ -5,6 +5,8 @@ import {createElement,Coins,Layers,Users,Zap,Leaf,Atom,Box,Settings2,Volume2,Vol
   Upload,Camera,TriangleAlert,Monitor,Clock3,FlaskConical,Star,Maximize2,Grid2X2} from 'lucide'
 import * as sim from './sim.js'
 import {createView} from './view.js'
+import {createSoundscape} from './soundscape.js'
+import {meridian} from './meridian.js'
 
 const $=id=>document.getElementById(id)
 const {modules,types}=sim
@@ -38,10 +40,13 @@ function notice(msg) {
   clearTimeout(timer)
   timer=setTimeout(()=>$('message').textContent='',2900)
 }
-let sound=read('sound')==='on',audio
+let sound=read('sound')==='on',audio,ambience
 function ping(high=false) {
   if(!sound||!window.AudioContext) return
   audio??=new AudioContext()
+  if(audio.state==='suspended') audio.resume().catch(()=>{})
+  ambience??=createSoundscape(audio)
+  ambience(true)
   for(const [i,pitch] of (high?[523,784,1046]:[440]).entries()) {
     const tone=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+i*.09
     tone.frequency.value=pitch
@@ -193,6 +198,25 @@ function site(b) {
   if(!pinned&&!keys.has('shift')) select(null)
   ping(true)
   finish(name+' constructed')
+  view.assemble(s.blocks.at(-1))
+}
+let flying=false,visiting=false,visitTime=0
+function visit(enabled) {
+  visiting=enabled
+  view.stopTour()
+  if(enabled) {
+    const city=meridian()
+    const roads=sim.network(city)
+    visitTime=0
+    view.rebuild(city,roads,sim.stats(city,roads),true)
+  } else view.rebuild(s,net,n,true)
+}
+function cameraControls(enabled) {
+  flying=enabled
+  $('camera').classList.toggle('flying',enabled)
+  $('camera').innerHTML=button('fly',icon(enabled?Pause:Orbit)+(enabled?'Pause tour':'Flyover'),enabled?'active':'')+
+    button('visit',icon(Star)+(visiting?'My station':'Visit Meridian'))+
+    button('capture',icon(Camera)+'Save PNG','shot')+button('photo',icon(X)+'Exit')
 }
 function modal(title,body) {
   const el=$('modal')
@@ -260,7 +284,7 @@ function guide() {
     <p>Claim objectives for rewards. Research unlocks designs under More. Once the star gate opens, population contracts continue indefinitely. Sandbox gives free construction and a fixed population.</p>
     <h3>Camera & controls</h3>
     <p>Drag to pan. Right-drag or Shift-drag to orbit. Scroll to zoom. On touchscreens, pinch, twist or slide two fingers vertically. Swipe the build tray for more designs.</p>
-    <p>WASD to pan · Q/E to orbit · F to frame · R to rotate · Space to pause · 1–7 to build · Esc to cancel · H for photo mode.</p>`)
+    <p>WASD to pan · Q/E to orbit · F to frame · R to rotate · Space to pause · 1–7 to build · Esc to cancel · H for photo mode. Select the camera for an automatic flyover and clean PNG captures.</p>`)
 }
 function objective() {
   if(s.sandbox) return guide()
@@ -315,6 +339,7 @@ function act(action) {
   }
   if(a==='sound') {
     sound=!sound
+    if(!sound) ambience?.(false)
     store('sound',sound?'on':'off')
     if(dialog.open) settings()
     hud()
@@ -330,12 +355,31 @@ function act(action) {
     const result=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
     result.catch(()=>notice('Fullscreen unavailable'))
   }
-  if(a==='photo') {
+  if(a==='photo'||a==='tour') {
     dialog.close()
+    if(visiting) visit(false)
     select(null)
     photo=!photo
     $('hud').hidden=$('labels').hidden=photo
-    $('restore').hidden=!photo
+    $('camera').hidden=!photo
+    view.photograph(photo)
+    cameraControls(photo&&a==='tour')
+    view.fly(flying)
+  }
+  if(a==='visit') {
+    visit(!visiting)
+    cameraControls(true)
+    view.fly(true)
+  }
+  if(a==='fly') {
+    cameraControls(!flying)
+    view.fly(flying)
+  }
+  if(a==='capture') {
+    const link=document.createElement('a')
+    link.href=view.capture()
+    link.download='Irreal-Jaguarundi-'+s.time+'.png'
+    link.click()
   }
   if(a==='switch') {save();begin(!s.sandbox)}
   if(a==='restart') modal('Restart '+slot()+'?','<p>This replaces your current '+slot()+' save. Export it first to keep a copy.</p><div class="actions">'+button('close','Cancel','soft')+button('reset','Restart','danger')+'</div>')
@@ -421,9 +465,10 @@ addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey||$('modal').open||!view) return
   const k=e.key.toLowerCase()
   if(e.repeat) return
+  if(flying&&['w','a','s','d','q','e','f'].includes(k)) view.stopTour()
   if(k===' '&&document.activeElement?.matches('button:focus-visible')) return
   keys.add(k)
-  const shortcut=({escape:photo?'photo':'cancel',' ':'pause',f:'frame',h:'photo',r:'rotate','+':'in','-':'out'})[k]
+  const shortcut=({escape:photo?'photo':'cancel',' ':visiting?'fly':'pause',f:'frame',h:'photo',r:'rotate','+':'in','-':'out'})[k]
   if(shortcut) {e.preventDefault();act(shortcut)}
   if(!photo&&/^[1-7]$/.test(k)) $('bar').querySelectorAll('[data-act^="choose"]')[+k-1]?.click()
 })
@@ -432,6 +477,7 @@ addEventListener('blur',()=>keys.clear())
 addEventListener('pagehide',save)
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden) save()
+  ambience?.(sound&&!document.hidden)
   lastTime=0
 })
 function loop(now) {
@@ -444,6 +490,11 @@ function loop(now) {
   if(keys.size) {
     view.pan(move('a','d')*420*dt,move('w','s')*420*dt)
     view.orbit(move('e','q')*dt*1.6)
+  }
+  if(visiting) {
+    visitTime+=dt
+    view.animate(visitTime,dt)
+    return
   }
   fraction+=dt*speed
   if(fraction>=1) {
@@ -459,10 +510,10 @@ function loop(now) {
   view.animate(s.time+fraction,dt)
 }
 $('tools').innerHTML='<div class="stack glass">'+tool('station',ChartNoAxesCombined,'Station overview')+tool('trade',ArrowLeftRight,'Spaceport exchange')+
-  tool('tech',FlaskConical,'Technology')+'</div><div class="stack glass">'+tool('in',Plus,'Zoom in','desktop')+tool('out',Minus,'Zoom out','desktop')+
+  tool('tech',FlaskConical,'Technology')+tool('tour',Camera,'Cinematic flyover')+'</div><div class="stack glass">'+tool('in',Plus,'Zoom in','desktop')+tool('out',Minus,'Zoom out','desktop')+
   '<hr class="desktop">'+tool('left',RotateCcw,'Orbit left')+tool('right',RotateCw,'Orbit right')+tool('frame',Crosshair,'Frame station')+'</div>'
 try {
-  view=createView($('space'),{site,select})
+  view=createView($('space'),{site,select,manual:()=>cameraControls(false)})
   view.setQuality(quality)
   begin(read('mode')==='sandbox')
   $('hud').hidden=true

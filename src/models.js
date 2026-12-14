@@ -50,10 +50,10 @@ export function hullMaterial() {
       #include <color_fragment>
       vec2 coord=surface.xy;
       if(surface.z>2.5) {
-        float id=floor(coord.x*148.);
+        float id=floor(coord.x*148.)+floor(localPos.y/.71)*163.;
         float lit=fract(sin(id*78.233)*4375.54);
         float pane=step(.2,fract(coord.x*148.))*step(.24,coord.y)*step(coord.y,.72);
-        totalEmissiveRadiance+=pane*lit*lit*mix(vec3(.28,.78,1.),vec3(1.,.64,.24),step(.55,fract(id*.218)))*1.32;
+        totalEmissiveRadiance+=pane*lit*lit*mix(vec3(.28,.78,1.),vec3(1.,.64,.24),step(.42,fract(id*.218)))*1.48;
       } else if(surface.z>1.5) {
         vec2 f=coord*vec2(7.,16.);
         vec2 a=abs(fract(f)-.5)/max(fwidth(f),vec2(.001));
@@ -173,6 +173,14 @@ export function model(type,low=false) {
       box(pearl,2.05*s,.47,2.05*t,.46,.17,2.33,a)
       box(i%2?gold:white,2.29*s,.585,2.29*t,.24,.07,.92,a)
       beam(silver,[s*1.03,-1.5,t*1.03],[s*3.2,.32,t*3.2],.085)
+      if(!low) {
+        beam(pearl,[s*1.7,-.98,t*1.7],[s*1.94,.18,t*1.94],.046)
+        beam(steel,[s*1.94,.18,t*1.94],[s*2.39,-.35,t*2.39],.046)
+        box(steel,s*2.93,.58,t*2.93,.38,.12,.32,a)
+        box(ice,s*2.93,.65,t*2.93,.24,.028,.09,a,0,1)
+        box(black,s*2.29,.625,t*2.29,.11,.015,.68,a)
+        box(warm,s*2.29,.64,t*2.29,.045,.02,.56,a,0,1)
+      }
     })
     deck(1.34,1.05,.74)
     disk(pearl,1.41,1.61,.41,1.16)
@@ -191,6 +199,15 @@ export function model(type,low=false) {
         box(silver,s*1.15,1.898,t*1.15,.19,.03,.14,a)
       }
     })
+    if(!low) {
+      ring(ice,.315,3.02,.026,.04,1,32)
+      radial(8,(a,s,t,i)=>{
+        box(i%2?pearl:gold,s*.284,3.14,t*.284,.07,.29,.062,a,.22)
+        if(i%2) beam(silver,[s*.25,3.24,t*.25],[0,3.96,0],.022)
+      })
+      disk(gold,.11,3.97,.086,.11,0,0,12)
+      disk(ice,.062,4.36,.1,.062,0,0,12,1)
+    }
     aerial(0,3.2,0,1.56)
     for(const a of [1,2,4.6]) aerial(Math.sin(a)*.7,2.73,Math.cos(a)*.7,a===1?.64:1.09)
   }
@@ -202,6 +219,15 @@ export function model(type,low=false) {
     plates(3.12,.01,.86,.17,28,pearl)
     ring(silver,3.12,.79,.109,.025)
     ring(gold,2.81,.78,.04,.037)
+    if(!low) {
+      ring(glass,2.78,.34,.075,.36,3,96)
+      ring(warm,2.74,.51,.025,.026,1)
+      radial(28,(a,s,t,i)=>{
+        box(silver,s*2.735,.325,t*2.735,.085,.52,.11,a)
+        box(steel,s*3.55,.8,t*3.55,.42,.055,.092,a)
+        box(i%7?ice:orange,s*3.55,.837,t*3.55,.24,.025,.043,a,0,1)
+      },pi/28)
+    }
     if(!low) radial(56,(a,s,t,i)=>{
       box(steel,s*3.35,.786,t*3.35,.19,.023,.121,a)
       box(i%4?pearl:gold,s*3.35,.804,t*3.35,.14,.023,.086,a)
@@ -238,6 +264,13 @@ export function model(type,low=false) {
           if(!low) {
             for(const j of [-1,0,1]) box(pearl,x,.5+.125*j,z+end*.9*j,.916,.019,.032,0,a)
             box(gold,x,.595,z+1.46*end,.86,.08,.053)
+            for(const edge of [-1,1]) {
+              box(steel,x+edge*.445,.478,z,.036,.048,2.92,0,a)
+              box(gold,x+edge*.22,.499,z,.012,.014,2.83,0,a)
+              beam(silver,[x,.075,end*.24],[x+edge*.4,.335,z],.032)
+            }
+            box(steel,x,.22,end*.306,.62,.18,.18,0,a)
+            box(ice,x,.323,end*.306,.22,.031,.065,0,a,1)
           }
         }
       }
@@ -252,6 +285,21 @@ export function model(type,low=false) {
     trees(r-.15,y-.03,low?12:65)
     ring(silver,r-.1,y+.14,.023,.027)
     disk(white,.36,y+.2,.22,.23)
+    if(!low) {
+      radial(12,(a,s,t,i)=>{
+        box(steel,s*r,y+.094,t*r,.33,.041,.19,a)
+        box(i%3?pearl:gold,s*r,y+.13,t*r,.26,.047,.145,a)
+        box(warm,s*(r-.11),y+.12,t*(r-.11),.18,.065,.033,a,0,1)
+      },pi/12)
+      radial(4,(a,s,t)=>{
+        for(let i=1;i<n;i++) {
+          const d=1.95-i*(tower?.135:.25), h=.36+i*.71
+          box(steel,s*d,h,t*d,.28,.69,.32,a)
+          box(white,s*(d+.167),h,t*(d+.167),.21,.64,.084,a)
+          box(gold,s*(d+.217),h-.18,t*(d+.217),.22,.085,.034,a)
+        }
+      },pi/4)
+    }
     if(tower) aerial(0,y,0,1.5)
     radial(4,(a,s,t,i)=>{
       const r=2.12
@@ -285,6 +333,11 @@ export function model(type,low=false) {
     rounded(pearl,0,.29,0,4.78,.22,3.29,.1)
     box(black,0,.412,0,4.34,.04,2.69)
     ring(white,1.04,.45,.06,.02)
+    if(!low) {
+      radial(16,(a,s,t,i)=>box(i%4?pearl:orange,s*.91,.445,t*.91,.052,.018,i%4?.09:.18,a))
+      for(const x of [-.25,.25]) box(white,x,.45,0,.112,.02,.79)
+      box(white,0,.45,0,.4,.02,.12)
+    }
     for(const s of [-1,1]) {
       box(gold,0,.45,1.19*s,4.1,.02,.072)
       for(let i=-2;i<=2;i++) {
@@ -293,6 +346,12 @@ export function model(type,low=false) {
         box(steel,x,.46,1.89*s,.61,.24,.025)
         box(ice,x,.51,1.914*s,.43,.046,.022,0,0,1)
         box(silver,x,.74,1.61*s,.43,.015,.29)
+        if(!low) {
+          for(let j=-1;j<=1;j++) box(black,x+j*.122,.755,1.61*s,.062,.024,.22)
+          box(steel,x,.446,1.08*s,.68,.025,.085)
+          box(i===0?warm:ice,x,.468,1.08*s,.44,.023,.042,0,0,1)
+          box(gold,x,.24,1.88*s,.28,.072,.041)
+        }
       }
       aerial(-1.89,.7,1.69*s,.83)
       for(let i=0;i<4;i++) box(white,(1.37+i*.18)*s,.45,0,.07,.02,1.52)
@@ -362,12 +421,19 @@ export function model(type,low=false) {
     box(steel,0,-.33,0,pitch,.52,.79)
     box(black,0,-.52,0,pitch,.59,.61)
     box(pearl,0,-.095,0,pitch,.18,.63)
+    if(!low) for(let i=-6;i<=6;i++) {
+      const x=i*.58
+      box(steel,x,.006,0,.558,.034,.385)
+      box(silver,x,.028,0,.48,.024,.29)
+      box(i%3?white:warm,x,.047,0,.29,.018,.048,0,0,1)
+    }
     for(const s of [-1,1]) {
       box(silver,0,-.56,s*.42,pitch,.085,.085)
       box(ice,0,-.18,s*.404,pitch,.042,.023,0,0,1)
       box(gold,0,.012,s*.259,pitch,.03,.023)
       if(!low) for(let i=-5;i<5;i++) {
         const x=i*.58
+        box(gold,x,-.56,s*.431,.11,.14,.118)
         beam(pearl,[x,-.57,s*.424],[x+.29,-.19,s*.424],.035)
         beam(pearl,[x+.29,-.19,s*.424],[x+.58,-.57,s*.424],.035)
       }

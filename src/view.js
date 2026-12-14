@@ -2,6 +2,10 @@ import * as T from 'three'
 import {model, pitch, hullMaterial} from './models.js'
 import {key, types} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
+import {createFleet} from './fleet.js'
+import {createAssembly} from './assembly.js'
+import {createGates} from './gate.js'
+import {createMeteors} from './meteor.js'
 
 const V=T.Vector3, pi=Math.PI, axis=new V(0,1,0)
 const clamp=T.MathUtils.clamp
@@ -105,6 +109,10 @@ export function createView(canvas,actions) {
   addEventListener('resize',resize)
   size()
   const glow=flareTexture(), blue=new T.SpriteMaterial({map:glow,color:0x36cfff,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
+  const fleet=createFleet(scene,glow)
+  const assembly=createAssembly(scene,glow)
+  const meteors=createMeteors(scene,glow)
+  const gates=createGates(scene)
   const red=blue.clone()
   red.color.set(0xff512a)
   const sprite=(color,parent,x,y,z,scale)=>{
@@ -128,7 +136,7 @@ export function createView(canvas,actions) {
     const a=pi*i/6
     sprite(blue,halo,Math.sin(a)*3.49,.89,Math.cos(a)*3.49,.72)
   }
-  const ghost=new T.Mesh(model('link'),new T.MeshBasicMaterial({color:0x79edff,opacity:.51,transparent:true,depthWrite:false}))
+  const ghost=new T.Mesh(model('link'),assembly.preview)
   ghost.visible=false
   scene.add(ghost)
   const selection=new T.Mesh(new T.RingGeometry(2.83,2.89,96).rotateX(-pi/2),
@@ -163,8 +171,12 @@ export function createView(canvas,actions) {
     state=s
     net=n
     production=p
+    gates.rebuild(s.blocks,p.active)
     clear()
-    if(reset) frame(true)
+    if(reset) {
+      frame(true)
+      assembly.reset()
+    }
     low=quality==='Eco'||s.blocks.length>44
     renderer.shadowMap.enabled=quality!=='Eco'
     renderer.shadowMap.needsUpdate=true
@@ -235,9 +247,51 @@ export function createView(canvas,actions) {
     return hit?.object.userData.blocks[hit.instanceId]
   }
   const pointers=new Map()
+  let photoOrigin=null,tour=null
+  function stopTour() {
+    if(!tour) return
+    tour=null
+    actions.manual()
+  }
+  function photograph(enabled) {
+    if(enabled) {
+      photoOrigin={aim:aim.clone(),zoom,azimuth,tilt}
+    }else if(photoOrigin) {
+      stopTour()
+      aim.copy(photoOrigin.aim)
+      zoom=photoOrigin.zoom
+      tilt=photoOrigin.tilt
+      azimuth=theta+Math.atan2(Math.sin(photoOrigin.azimuth-theta),Math.cos(photoOrigin.azimuth-theta))
+      photoOrigin=null
+    }
+    hover=null
+  }
+  function fly(enabled) {
+    if(!enabled) return stopTour()
+    const bounds=new T.Box3()
+    for(const b of state.blocks) bounds.expandByPoint(tmp.set(b.x*pitch,0,b.z*pitch))
+    const target=bounds.getCenter(new V())
+    const span=Math.max(15,bounds.getSize(tmp).length())
+    tour={seconds:0,origin:aim.clone(),target,tilt,zoom,span,heading:azimuth}
+  }
+  function flyby(dt) {
+    const t=tour.seconds+=Math.min(dt,.1)
+    const ease=T.MathUtils.smootherstep(t,0,3.8)
+    const sweep=t*.085
+    const push=.5-.5*Math.cos(t*.184)
+    const wide=tour.span*Math.max(1.95,2.38/aspect())
+    const close=Math.max(18,19/aspect(),tour.span*.57)
+    azimuth=tour.heading+sweep
+    tilt=T.MathUtils.lerp(tour.tilt,.59-.34*Math.sin(t*.148),ease)
+    zoom=T.MathUtils.lerp(tour.zoom,T.MathUtils.lerp(wide,close,push),ease)
+    aim.lerpVectors(tour.origin,tour.target,ease)
+    aim.multiplyScalar(1-ease*push)
+    aim.y=1.35*push*ease
+  }
   let gesture=false,startX,startY
   canvas.oncontextmenu=e=>e.preventDefault()
   canvas.onpointerdown=e=>{
+    stopTour()
     canvas.setPointerCapture(e.pointerId)
     pointers.set(e.pointerId,e)
     startX=e.clientX
@@ -250,7 +304,7 @@ export function createView(canvas,actions) {
     aim.x-=a*Math.cos(theta)+b*Math.sin(theta)
     aim.z-=b*Math.cos(theta)-a*Math.sin(theta)
   }
-  const dolly=f=>{zoom=clamp(zoom*f,10,limit)}
+  const dolly=f=>{stopTour();zoom=clamp(zoom*f,10,limit)}
   function orbit(a,t=0) {
     azimuth+=a
     tilt=clamp(tilt+t,.23,1.49)
@@ -259,6 +313,7 @@ export function createView(canvas,actions) {
     const old=pointers.get(e.pointerId)
     const x=e.clientX,y=e.clientY
     if(!old) {
+      if(photoOrigin) return
       if(e.pointerType==='mouse') hover=picking(x,y)
       canvas.style.cursor=hover?'pointer':'grab'
       return
@@ -282,7 +337,7 @@ export function createView(canvas,actions) {
   canvas.onpointercancel=e=>{pointers.delete(e.pointerId);gesture=true}
   canvas.onpointerup=e=>{
     pointers.delete(e.pointerId)
-    if(gesture) return
+    if(gesture||photoOrigin) return
     if(e.button===2) return actions.select(null)
     const b=picking(e.clientX,e.clientY)
     if(b&&!b.type) actions.site(b)
@@ -293,6 +348,7 @@ export function createView(canvas,actions) {
     dolly(Math.exp(clamp(e.deltaY*.0013,-.45,.45)))
   },{passive:false})
   function animate(time,dt) {
+    if(tour) flyby(dt)
     const f=1-Math.exp(-dt*11)
     theta+=(azimuth-theta)*f
     angle+=(tilt-angle)*f
@@ -314,6 +370,10 @@ export function createView(canvas,actions) {
       lastShadow=id
     }
     orbitSky.update(time)
+    fleet(time,quality)
+    meteors(time,quality)
+    gates.update(time)
+    assembly.update(dt)
     halo.rotation.y=time*.048
     beacon.visible=time%2<.48
     for(let i=0;i<carts.count;i++) {
@@ -355,6 +415,14 @@ export function createView(canvas,actions) {
     renderer.render(scene,camera)
   }
   return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
+    photograph,fly,stopTour,
+    assemble(b) {
+      assembly.start(b,model(b.type,low))
+    },
+    capture() {
+      renderer.render(scene,camera)
+      return canvas.toDataURL('image/png')
+    },
     choose(type,b,rot) {
       build=type
       rotation=rot

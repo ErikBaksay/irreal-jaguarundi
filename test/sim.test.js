@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import {meridian} from '../src/meridian.js'
 import {
   afford, build, claim, loadSave, locked, mission, modules, price, recycle,
   start, stats, tick, trade, unlock, upgrade,
 } from '../src/sim.js'
+
+test('the Meridian tour has a connected, powered city and a working star gate', () => {
+  const city = loadSave(JSON.stringify(meridian()))
+  const production = stats(city)
+  assert.equal(production.active.size,city.blocks.length)
+  assert.equal(production.count.beacon,1)
+})
 
 test('a station can complete the authored missions and open a star gate', () => {
   const station = start()

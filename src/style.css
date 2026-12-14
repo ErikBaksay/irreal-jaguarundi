@@ -107,8 +107,16 @@ dialog .rowBtn>span:first-of-type{flex:1}
 dialog .price{gap:6px}
 #splash{position:absolute;inset:0;background:#040912;display:flex;justify-content:center;align-items:center;gap:14px;font-size:15px;letter-spacing:.2em}
 #splash img{width:45px}
-#restore{position:fixed;bottom:16px;right:16px;padding:10px;opacity:.25;font-size:12px}
-#restore:hover{opacity:1}
+#camera{position:fixed;left:50%;bottom:var(--bottom);transform:translateX(-50%);display:flex;align-items:center;padding:5px;gap:4px;white-space:nowrap;transition:opacity .4s}
+#camera button{padding:10px 13px;font-size:12px;border-radius:12px}
+#camera button:hover{background:#ffffff1a}
+#camera.flying:not(:hover,:focus-within){opacity:.23}
+#camera .shot{background:#ecf8ff;color:#0b1722}
+#camera .shot:hover{background:var(--cyan)}
+@media(max-width:540px){
+  #camera{display:grid;grid-template-columns:1fr 1fr}
+  #camera button{padding:9px 10px;gap:5px;font-size:11px}
+}
 @media(max-width:1140px){
   :root{--tile:76px}
   #stock button{padding:2px 10px;column-gap:6px}
