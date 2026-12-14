@@ -83,16 +83,22 @@ export function freightOffer(s,i,cycle=Math.floor(s.time/60)) {
   const loads=[3,5,8][i]+Math.floor((s.deliveries||0)/5)*i
   const digits=cycle%5
   const cargo={[a]:x+digits*2,[b]:y+4-digits}
-  return {name,cargo,loads,pay:rate+80*i,science:loads*(3+i*2)}
+  const pay=rate+80*i,bond=Math.ceil(pay*loads/4)
+  const premium=Math.round(bond*(1+.2*Math.min(5,s.expressStreak||0)))
+  return {name,cargo,loads,pay,science:loads*(3+i*2),bond,premium}
 }
-export function acceptFreight(s,i) {
+export function acceptFreight(s,i,express=false) {
   if(s.freight||![0,1,2].includes(i)) return 'Unavailable contract'
   if(!stats(s).docks) return 'Power a spaceport first'
+  const bond=express?freightOffer(s,i).bond:0
+  if(available(s,'cash')<bond) return 'Insufficient cash above reserves for the bond'
+  s.cash-=bond
   s.freight={i,start:Math.floor(s.time/60),sent:0}
+  if(express) s.freight.express=true
 }
 export function currentFreight(s) {
   const f=s.freight
-  return {...freightOffer(s,f.i,f.start),remaining:f.start+3-Math.floor(s.time/60)}
+  return {...freightOffer(s,f.i,f.start),remaining:f.start+(f.express?2:3)-Math.floor(s.time/60)}
 }
 function shipFreight(s,order) {
   const cargo=Object.entries(order.cargo)
@@ -101,6 +107,10 @@ function shipFreight(s,order) {
   s.cash+=order.pay
   s.traded++
   if(++s.freight.sent===order.loads) {
+    if(s.freight.express) {
+      s.cash+=order.bond+order.premium
+      s.expressStreak=(s.expressStreak||0)+1
+    }
     s.science+=order.science
     s.deliveries=(s.deliveries||0)+1
     delete s.freight
@@ -122,7 +132,10 @@ export function tick(s,net) {
         if(route===undefined||exchange(s,route,true)) break
       }
     }
-    if(order?.remaining===0) delete s.freight
+    if(order?.remaining===0&&s.freight) {
+      if(s.freight.express) s.expressStreak=0
+      delete s.freight
+    }
   }
   if(s.time%5===0 && !s.sandbox) {
     if (s.crew>n.beds || (s.food<0.001 && n.food<0)) s.crew=Math.max(8,s.crew-2)
@@ -314,9 +327,12 @@ export function loadSave(raw) {
   if(s.reserves!==undefined&&!validReserves(s.reserves)) throw Error('Invalid trade reserves')
   if(s.deliveries!==undefined&&(!Number.isSafeInteger(s.deliveries)||s.deliveries<0||s.deliveries>s.traded))
     throw Error('Invalid deliveries')
+  if(s.expressStreak!==undefined&&(!Number.isSafeInteger(s.expressStreak)||s.expressStreak<0||s.expressStreak>(s.deliveries||0)))
+    throw Error('Invalid express streak')
   if(s.freight!==undefined) {
     const f=s.freight,cycle=Math.floor(s.time/60)
-    if(![0,1,2].includes(f?.i)||!Number.isSafeInteger(f.start)||f.start<0||f.start>cycle||cycle-f.start>=3||
+    if(![0,1,2].includes(f?.i)||!Number.isSafeInteger(f.start)||f.start<0||f.start>cycle||(f.express!==undefined&&f.express!==true)||
+      cycle-f.start>=(f.express?2:3)||
       !Number.isSafeInteger(f.sent)||f.sent<0||f.sent>=currentFreight(s).loads) throw Error('Invalid freight')
   }
   s.blocks.forEach((b,i)=>{

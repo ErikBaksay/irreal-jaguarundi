@@ -296,13 +296,17 @@ function overview() {
 function freight() {
   const capacity=n.docks+n.transit.ports.size+n.transit.shipments
   const offers=s.freight?[sim.currentFreight(s)]:[0,1,2].map(i=>sim.freightOffer(s,i))
-  modal('Freight contracts','<p>Each cycle, powered ports load contracts before auto trades. You can ship up to '+capacity+' loads per cycle. Each load pays immediately. Finish within three cycles for science.</p>'+
+  modal('Freight contracts','<p>Each cycle, powered ports load contracts before auto trades. You can ship up to '+capacity+' loads per cycle. Each load pays immediately. Finish on time for science.</p>'+
+    (s.freight&&!s.freight.express?'':'<p>Express · 2 cycles. Finish to recover your bond plus a premium. Miss and lose the bond and streak. Each express win adds 20% to the next premium, up to 100%.</p>'+line('Express streak',s.expressStreak||0))+
     (s.freight?'':'<div class="eyebrow">New offers every cycle</div>')+
-    offers.map(({name,cargo,loads,pay,science,remaining},i)=>
+    offers.map(({name,cargo,loads,pay,science,remaining,bond,premium},i)=>
       line(name,(s.freight?s.freight.sent+'/':'')+loads+' loads · '+(remaining??3)+' cy')+
       line(Object.entries(cargo).map(([k,v])=>value(k,v+' '+resources[k][1])).join(' + '),value('cash',num(pay)+' / load'))+
       line('Completion bonus',value('science',science))+
-      (s.freight?'':button('accept:'+i,loads>capacity*3?'Accept · expand capacity to finish':'Accept contract','primary'))
+      (s.freight?'':button('accept:'+i,loads>capacity*3?'Accept · expand capacity to finish':'Accept standard · 3 cycles','primary'))+
+      (s.freight&&!s.freight.express?'':line(s.freight?'Bond held':'Express bond',value('cash',num(bond)))+
+        line('On-time premium',value('cash','+'+num(premium)))+
+        (s.freight?'':button('express:'+i,loads>capacity*2?'Express · expand capacity to finish':'Accept express · 2 cycles','rowBtn')))
     ).join('')+
     '<p>'+['food','ore','alloy'].map(k=>value(k,num(s[k])+' '+resources[k][1])).join(' · ')+'</p>'+
     (s.freight&&Object.entries(offers[0].cargo).some(([k,v])=>sim.available(s,k)<v)?
@@ -391,8 +395,8 @@ function act(action) {
   if(a==='missions') objective()
   if(a==='trade') trade()
   if(a==='freight') freight()
-  if(a==='accept') {
-    const err=sim.acceptFreight(s,Number(t))
+  if(a==='accept'||a==='express') {
+    const err=sim.acceptFreight(s,Number(t),a==='express')
     dialog.close()
     finish(err||'Freight contract accepted')
   }
@@ -679,7 +683,9 @@ function loop(now) {
       fraction--
       const order=s.freight,completed=s.deliveries
       sim.tick(s,net)
-      if(order&&!s.freight) notice(completed!==s.deliveries?'Contract complete · Science awarded':'Contract expired')
+      if(order&&!s.freight) notice(completed!==s.deliveries?
+        (order.express?'Express complete · Bond, premium and science paid':'Contract complete · Science awarded'):
+        (order.express?'Express expired · Bond lost and streak reset':'Contract expired'))
       if(s.time%10===0) save()
     }
     const previous=n

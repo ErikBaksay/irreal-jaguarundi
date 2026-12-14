@@ -87,3 +87,34 @@ test('balance ports prioritize shortages and keep one spare lot after exports',(
   s.reserves.food=-1
   assert.throws(()=>loadSave(JSON.stringify(s)),/reserves/)
 })
+
+test('express bonds respect reserves, pay on the second departure and reset on default',()=>{
+  let s=start()
+  s.food=500
+  s.blocks.find(b=>b.type==='dock').level=2
+  s.reserves={cash:s.cash}
+  assert.match(acceptFreight(s,0,true),/bond/)
+  assert.equal(s.freight,undefined)
+  delete s.reserves
+  const standard=structuredClone(s)
+  acceptFreight(standard,0)
+  assert.equal(acceptFreight(s,0,true),undefined)
+  const {bond,premium}=currentFreight(s)
+  assert.equal(s.cash,standard.cash-bond)
+  cycle(s)
+  s=loadSave(JSON.stringify(s))
+  assert.equal(currentFreight(s).remaining,1)
+  cycle(s)
+  cycle(standard)
+  cycle(standard)
+  assert.ok(Math.abs(s.cash-standard.cash-premium)<1e-6)
+  assert.equal(s.expressStreak,1)
+  assert.equal(acceptFreight(s,0,true),undefined)
+  const next=currentFreight(s)
+  assert.equal(next.premium,Math.round(next.bond*1.2))
+  s.blocks.find(b=>b.type==='dock').off=true
+  cycle(s)
+  cycle(s)
+  assert.equal(s.freight,undefined)
+  assert.equal(s.expressStreak,0)
+})
