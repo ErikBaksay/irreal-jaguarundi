@@ -626,3 +626,29 @@ try {
   $('splash').textContent='Unable to start. Enable WebGL 2 and hardware acceleration, then reload.'
   console.error(err)
 }
+
+// Vite preview serves static builds. Only watch the local preview, never Pages.
+if(import.meta.env.PROD && ['localhost','127.0.0.1','[::1]'].includes(location.hostname)) {
+  const bundle=doc=>{
+    const script=doc.querySelector('script[type="module"][src]')?.getAttribute('src')
+    const css=doc.querySelector('link[rel="stylesheet"]')?.getAttribute('href')
+    return script&&css&&script+'|'+css
+  }
+  const current=bundle(document)
+  async function checkBuild() {
+    try {
+      if(document.hidden||broken||!s) return
+      const response=await fetch('./index.html',{cache:'no-store'})
+      if(!response.ok) return
+      const next=bundle(new DOMParser().parseFromString(await response.text(),'text/html'))
+      if(!next||next===current||document.hidden) return
+      save()
+      if(read(slot())===JSON.stringify(s)&&read('mode')===slot()) location.reload()
+    } catch {
+      // The preview may briefly disappear while Vite replaces dist.
+    } finally {
+      setTimeout(checkBuild,3000)
+    }
+  }
+  setTimeout(checkBuild,3000)
+}
