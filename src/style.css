@@ -105,6 +105,7 @@ dialog .title{margin-bottom:18px}
 dialog .eyebrow{margin:22px 0 7px}
 dialog .line small,.muted{color:var(--muted);font-size:12px}
 dialog input{background:#040b15;border:1px solid var(--edge);border-radius:10px;width:100%;padding:12px}
+dialog input.reserve{width:32%;padding:8px;text-align:right}
 dialog a{color:var(--cyan);font-size:12px}
 dialog .rowBtn img{width:64px;height:44px;object-fit:contain}
 dialog .rowBtn>span:first-of-type{flex:1}

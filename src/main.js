@@ -292,20 +292,35 @@ function freight() {
       (s.freight?'':button('accept:'+i,loads>capacity*3?'Accept · expand capacity to finish':'Accept contract','primary'))
     ).join('')+
     '<p>'+['food','ore','alloy'].map(k=>value(k,num(s[k])+' '+resources[k][1])).join(' · ')+'</p>'+
-    button('trade','Back to exchange','rowBtn'))
+    (s.freight&&Object.entries(offers[0].cargo).some(([k,v])=>sim.available(s,k)<v)?
+      '<p class="neg">Insufficient cargo above reserves for the next load.</p>':'')+
+    button('reserves:freight','Trade reserves','rowBtn')+button('trade','Back to exchange','rowBtn'))
 }
 function trade() {
   modal('Spaceport exchange',(n.docks?'<p>Trade instantly at any powered spaceport.</p>':'<p class="neg">A powered spaceport is required to trade.</p>')+
     button('freight',s.freight?'Track freight':'Freight contracts','primary')+
+    button('reserves:trade','Trade reserves'+icon(ChevronRight),'rowBtn')+
     sim.trades.map(({from,to,amount,gain},i)=>button('swap:'+i,value(from,amount+' '+resources[from][1])+icon(ArrowRight)+value(to,gain+' '+resources[to][1]),'rowBtn')).join('')+
     '<div class="eyebrow">In storage</div>'+line(value('cash',num(s.cash)),value('alloy',num(s.alloy)))+line(value('food',num(s.food)),value('ore',num(s.ore)))+'<p id="feedback">Select a spaceport on the station to automate a trade.</p>')
 }
+function reserves(back) {
+  modal('Trade reserves','<p>Set aside stock across all ports. Contracts and automatic trades can only spend the excess. Manual trades, construction and local consumption can use reserves.</p>'+
+    sim.stocks.map(k=>'<label class="line">'+value(k,resources[k][1])+'<small>'+num(s[k])+' stored</small>'+
+      '<input class="reserve" id="reserve-'+k+'" type="number" inputmode="numeric" max="9007199254740991" min="0" step="1" required value="'+(s.reserves?.[k]||0)+'"></label>').join('')+
+    '<p>Auto balance buys the largest percentage shortage first. It sells surplus in full lots and keeps one spare lot. A zero target excludes that good.</p>'+
+    '<div class="actions">'+button(back,'Cancel','soft')+button('saveReserves:'+back,'Save reserves','primary')+'</div>')
+}
 function routeName(i) {
+  if(i==='balance') return 'Auto balance'
   const {from,to}=sim.trades[i]
   return from==='cash'?'Buy '+resources[to][1]:'Sell '+resources[from][1]
 }
 function routes() {
-  modal('Auto trade','<p>Each cycle this spaceport attempts one shipment per level. Shipments need power and sufficient stock. The first ports built trade first.</p>'+
+  const next=sim.balanceRoute(s)
+  modal('Auto trade','<p>Powered ports handle contracts first. Each level adds one shipment per cycle. A freight road connection adds one more.</p>'+
+    button('reserves:routes','Trade reserves'+icon(ChevronRight),'rowBtn')+
+    button('route:balance','<span>Auto balance<br><small>'+(next===undefined?'No trade at current targets':routeName(next)+' at current stock')+'</small></span>'+
+      icon(selected.route==='balance'?Check:ChevronRight),'rowBtn')+
     sim.trades.map(({from,to,amount,gain},i)=>button('route:'+i,routeName(i)+value(from,amount)+icon(ArrowRight)+value(to,gain)+
       icon(selected.route===i?Check:ChevronRight),'rowBtn')).join('')+
     '<div class="actions">'+button('route:off','Stop auto trade','soft')+'</div>')
@@ -369,10 +384,23 @@ function act(action) {
     finish(err||'Freight contract accepted')
   }
   if(a==='pin') {pinned=!pinned;hint()}
+  if(a==='reserves') reserves(t)
+  if(a==='saveReserves') {
+    const values={}
+    for(const k of sim.stocks) {
+      const field=$('reserve-'+k)
+      if(!field.reportValidity()) return
+      values[k]=field.valueAsNumber
+    }
+    if(!sim.validReserves(values)) return $('reserve-cash').focus()
+    s.reserves=values
+    save()
+    act(t)
+  }
   if(a==='routes') routes()
   if(a==='route') {
     if(t==='off') delete b.route
-    else b.route=Number(t)
+    else b.route=t==='balance'?t:Number(t)
     dialog.close()
     finish('Trade route updated')
   }

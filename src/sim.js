@@ -95,7 +95,7 @@ export function currentFreight(s) {
 }
 function shipFreight(s,order) {
   const cargo=Object.entries(order.cargo)
-  if(cargo.some(([k,v])=>s[k]<v)) return false
+  if(cargo.some(([k,v])=>available(s,k)<v)) return false
   for(const [k,v] of cargo) s[k]-=v
   s.cash+=order.pay
   s.traded++
@@ -117,7 +117,8 @@ export function tick(s,net) {
       const shipments=b.level+Number(n.transit.ports.has(b))
       for(let i=0;i<shipments;i++) {
         if(s.freight&&shipFreight(s,order)) continue
-        if(b.route===undefined||exchange(s,b.route)) break
+        const route=b.route==='balance'?balanceRoute(s):b.route
+        if(route===undefined||exchange(s,route,true)) break
       }
     }
     if(order?.remaining===0) delete s.freight
@@ -240,13 +241,34 @@ export const trades=[
   {from:'cash',amount:250,to:'ore',gain:40},
   {from:'ore',amount:40,to:'cash',gain:150},
 ]
+export const stocks=['cash','food','ore','alloy']
+export const available=(s,k)=>Math.max(0,s[k]-(s.reserves?.[k]||0))
+
+// Reassess after every shipment, including loads handled by another port.
+// Keep one lot above target when selling so a small dip won't trigger a buy.
+export function balanceRoute(s) {
+  let best,score=0
+  trades.forEach(({from,to,amount},i)=>{
+    const buy=from==='cash',k=buy?to:from
+    const target=s.reserves?.[k]
+    if(!target||available(s,from)<amount) return
+    const priority=buy?(s[k]<target?2-s[k]/target:0):
+      (available(s,k)>=2*amount?1-target/s[k]:0)
+    if(priority>score) {best=i;score=priority}
+  })
+  return best
+}
+export function validReserves(values) {
+  return !!values&&typeof values==='object'&&!Array.isArray(values)&&
+    Object.entries(values).every(([k,v])=>stocks.includes(k)&&Number.isSafeInteger(v)&&v>=0)
+}
 export function trade(s,i) {
   if(!stats(s).docks) return 'Power a spaceport to trade'
   return exchange(s,i)
 }
-function exchange(s,i) {
+function exchange(s,i,automatic=false) {
   const {from,amount,to,gain}=trades[i]
-  if(s[from]<amount) return 'Insufficient stock'
+  if((automatic?available(s,from):s[from])<amount) return 'Insufficient stock'
   s[from]-=amount
   s[to]+=gain
   s.traded++
@@ -288,6 +310,7 @@ export function loadSave(raw) {
     if(!Number.isFinite(s[k])||s[k]<0||s[k]>Number.MAX_SAFE_INTEGER) throw Error('Invalid stock')
   }
   for(const k of ['time','crew','stage','traded']) if(!Number.isInteger(s[k])) throw Error('Invalid count')
+  if(s.reserves!==undefined&&!validReserves(s.reserves)) throw Error('Invalid trade reserves')
   if(s.deliveries!==undefined&&(!Number.isSafeInteger(s.deliveries)||s.deliveries<0||s.deliveries>s.traded))
     throw Error('Invalid deliveries')
   if(s.freight!==undefined) {
@@ -299,7 +322,7 @@ export function loadSave(raw) {
     if((i?!types.includes(b.type):b.off)||![1,2,3].includes(b.level)||![0,1,2,3].includes(b.rot)||
       (b.style!==undefined&&(!canStyle(b.type)||!Number.isInteger(b.style)||!styles[b.style]))||
       (b.paint!==undefined&&(typeof b.paint!=='string'||!/^#[0-9a-f]{6}$/i.test(b.paint)))||
-      (b.route!==undefined&&(b.type!=='dock'||!Number.isInteger(b.route)||!trades[b.route]))||
+      (b.route!==undefined&&(b.type!=='dock'||(b.route!=='balance'&&(!Number.isInteger(b.route)||!trades[b.route]))))||
       !Number.isSafeInteger(b.x)||!Number.isSafeInteger(b.z)||typeof b.priority!=='boolean'||typeof b.off!=='boolean')
       throw Error('Invalid module')
   })

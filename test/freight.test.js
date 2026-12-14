@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {start,acceptFreight,currentFreight,tick,loadSave} from '../src/sim.js'
+import {start,acceptFreight,currentFreight,tick,loadSave,trade,balanceRoute} from '../src/sim.js'
 
 function cycle(s) {
   for(let i=0;i<60;i++) tick(s)
@@ -42,4 +42,48 @@ test('invalid freight progress cannot be imported',()=>{
   acceptFreight(s,0)
   s.freight.sent=3
   assert.throws(()=>loadSave(JSON.stringify(s)),/Invalid freight/)
+})
+
+test('reserves protect freight inputs, fixed routes and cash but allow manual trades',()=>{
+  const s=start()
+  const dock=s.blocks.find(b=>b.type==='dock')
+  dock.route=1
+  s.reserves={food:1000,alloy:320,cash:10000}
+  acceptFreight(s,0)
+  cycle(s)
+  assert.equal(s.freight.sent,0)
+  assert.equal(s.traded,0)
+  assert.equal(trade(s,1),undefined)
+  assert.ok(s.alloy<320)
+  dock.route=0
+  cycle(s)
+  assert.equal(s.traded,1)
+  s.reserves.food=0
+  s.reserves.alloy=0
+  cycle(s)
+  assert.equal(s.traded,2)
+})
+
+test('balance ports prioritize shortages and keep one spare lot after exports',()=>{
+  const s=start()
+  const dock=s.blocks.find(b=>b.type==='dock')
+  dock.route='balance'
+  dock.level=3
+  s.reserves={food:120,ore:40,alloy:250}
+  assert.equal(balanceRoute(s),4)
+  assert.deepEqual(loadSave(JSON.stringify(s)),s)
+  cycle(s)
+  assert.equal(s.ore,40)
+  assert.ok(s.food>=120)
+  assert.equal(s.traded,3)
+  s.food=120
+  s.alloy=299
+  assert.equal(balanceRoute(s),undefined)
+  s.alloy=300
+  assert.equal(balanceRoute(s),1)
+  s.reserves.cash=s.cash
+  s.food=0
+  assert.equal(balanceRoute(s),1)
+  s.reserves.food=-1
+  assert.throws(()=>loadSave(JSON.stringify(s)),/reserves/)
 })
