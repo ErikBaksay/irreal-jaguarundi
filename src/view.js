@@ -3,6 +3,7 @@ import {model, pitch, hullMaterial} from './models.js'
 import {key, types} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
+import {createHighways} from './highways.js'
 import {createAssembly} from './assembly.js'
 import {createGates} from './gate.js'
 import {createMeteors} from './meteor.js'
@@ -110,6 +111,7 @@ export function createView(canvas,actions) {
   size()
   const glow=flareTexture(), blue=new T.SpriteMaterial({map:glow,color:0x36cfff,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
   const fleet=createFleet(scene,glow)
+  const highways=createHighways(scene)
   const assembly=createAssembly(scene,glow)
   const meteors=createMeteors(scene,glow)
   const gates=createGates(scene)
@@ -178,6 +180,7 @@ export function createView(canvas,actions) {
       assembly.reset()
     }
     low=quality==='Eco'||s.blocks.length>44
+    highways.rebuild(p.transit.lines,low)
     renderer.shadowMap.enabled=quality!=='Eco'
     renderer.shadowMap.needsUpdate=true
     const groups=new Map()
@@ -379,6 +382,7 @@ export function createView(canvas,actions) {
     }
     orbitSky.update(time)
     fleet(time,quality)
+    highways.update(time)
     meteors(time,quality)
     gates.update(time)
     assembly.update(dt)

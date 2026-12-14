@@ -7,6 +7,7 @@ import * as sim from './sim.js'
 import {createView} from './view.js'
 import {createSoundscape} from './soundscape.js'
 import {meridian} from './meridian.js'
+import {plan,lineError} from './transit.js'
 
 const $=id=>document.getElementById(id)
 const {modules,types}=sim
@@ -133,6 +134,10 @@ function tray() {
   }).join('')+more
 }
 function hint() {
+  if(origin) {
+    $('hint').innerHTML='<div class="glass">Choose another module for the highway'+tool('cancel',X,'Cancel')+'</div>'
+    return
+  }
   document.body.classList.toggle('placing',!!choice)
   const t=choice||preview, d=modules[t]
   if(!d) return $('hint').replaceChildren()
@@ -153,7 +158,7 @@ function panel() {
   $('panel').hidden=!b
   if(!b) return
   const d=modules[b.type],active=n.active.has(b),boost=n.active.get(b)>b.level
-  const status=b.off?'Disabled':!active?'Needs power':b.type==='forge'&&n.efficiency<1?'Low ore':boost?'Linked · +25%':'Operational'
+  const status=b.off?'Disabled':!active?'Needs power':b.type==='forge'&&n.efficiency<1?'Low ore':boost?'Linked · +'+Math.round((n.active.get(b)/b.level-1)*100)+'%':'Operational'
   const f=n.active.get(b)||0
   let body='<p>'+d.info+'</p>'+line('Status','<span class="'+(active?'positive':'neg')+'">'+status+'</span>')
   if(d.power) body+=line('Power',value('power',signed(d.power*b.level)+' MW'))
@@ -168,6 +173,8 @@ function panel() {
   }
   if(b.type==='lab') body+=button('tech','Research designs','primary')
   if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
+  const lines=n.transit.lines.filter(l=>l.a===b||l.b===b)
+  body+=button('highways','Space highways · '+lines.length+'/4 '+icon(ChevronRight),'rowBtn')
   body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
     button('copyPaint','Match type','soft')+button('clearPaint','Reset','soft')+'</div>'
   body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+tool('rotate',RotateCw,'Rotate module')
@@ -176,7 +183,34 @@ function panel() {
   body+='</div>'
   $('panel').innerHTML=heading(d.name,'cancel')+'<div class="eyebrow" style="margin-top:7px">Level '+b.level+' · '+b.x+', '+b.z+'</div>'+body
 }
+let origin=null,destination=null
+const stopName=b=>modules[b.type].name+' ('+b.x+', '+b.z+')'
+function roadMenu(b) {
+  let list=''
+  n.transit.lines.forEach((l,i)=>{
+    if(l.a!==b&&l.b!==b) return
+    list+=button('cut:'+i,stopName(l.a===b?l.b:l.a)+' · '+(l.online?l.power+' MW':'Offline')+icon(Trash2),'rowBtn')
+  })
+  modal('Space highways','<h3>'+stopName(b)+'</h3>'+list+
+    '<p>Connect modules across the station. Powered lines share benefits across transfers. Each line uses 2 MW plus 1 MW per grid unit, after buildings receive power.</p>'+
+    '<p>Linked extractors and foundries, or labs and biospheres, each gain 50% output and throughput. Spaceports boost housing and resorts by 50%. Habitats boost spaceport income. Freight from farms, mines or foundries adds one automatic shipment per port per cycle.</p>'+
+    button('draw','Choose destination','primary'))
+}
 function select(b,type=null) {
+  const from=origin
+  origin=null
+  if(from&&b) {
+    select(from)
+    const error=lineError(s,from,b)
+    if(error) return notice(error)
+    destination=b
+    const proposal=plan(from,b)
+    modal('Build '+proposal.kind+' highway',line(stopName(from),stopName(b))+
+      line('Construction',s.sandbox?'Free':cost(proposal))+line('Power',proposal.power+' MW')+
+      (n.power-n.load<proposal.power||!n.active.has(from)||!n.active.has(b)?'<p class="neg">The route will start offline.</p>':'')+
+      '<div class="actions">'+button('close','Cancel','soft')+button('connect','Build highway','primary')+'</div>')
+    return
+  }
   if(!type) pinned=false
   choice=type
   selected=b
@@ -407,6 +441,29 @@ function act(action) {
     $('bar').scrollLeft=0
   }
   if(a==='cancel') select(null)
+  if(a==='highways') roadMenu(b)
+  if(a==='draw') {
+    dialog.close()
+    select(null)
+    origin=b
+    view.choose(null,b,0)
+    hint()
+  }
+  if(a==='connect') {
+    dialog.close()
+    const err=sim.highway(s,b,destination)
+    if(err) return notice(err)
+    finish('Highway constructed')
+  }
+  if(a==='cut') {
+    modal('Remove highway?','<p>Recover half the build cost. Connected districts may lose service.</p>'+
+      button('demolish:'+t,'Remove highway','danger'))
+  }
+  if(a==='demolish') {
+    sim.removeLine(s,Number(t))
+    dialog.close()
+    finish('Highway removed')
+  }
   if(a==='clearPaint'||a==='copyPaint') {
     if(a==='clearPaint') delete b.paint
     else for(const other of s.blocks) if(other.type===b.type) other.paint=b.paint||'#ffffff'

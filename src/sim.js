@@ -1,3 +1,4 @@
+import {plan,lineError,dispatch,validateLines} from './transit.js'
 // Production rates are per cycle (one minute at normal speed).
 export const modules = {
   core: {name:'Command', power:20, beds:8, alloy:12, food:12, cash:120, info:'Station command and emergency fabrication. Supplies power, income and basic materials.'},
@@ -51,11 +52,12 @@ export function stats(s,net=network(s)) {
     out.load+=load
     out.active.set(b,1)
   }
+  out.transit=dispatch(s,net.grid,out)
   for (const b of out.active.keys()) {
     const d=modules[b.type]
     const boosted=d.beside && net.near(b).some(n=>n.type===d.beside && out.active.has(n))
     if(boosted) out.linked++
-    const f=b.level*(boosted?1.25:1)
+    const f=b.level*(1+(boosted?.25:0)+(out.transit.served.has(b)?.5:0))
     out.active.set(b,f)
     out.count[b.type]=(out.count[b.type]||0)+1
     if(b.type==='dock') out.docks+=b.level
@@ -75,7 +77,8 @@ export function tick(s,net) {
   if(s.time%60===0) {
     for(const b of n.active.keys()) {
       if(b.type!=='dock'||b.route===undefined) continue
-      for(let i=0;i<b.level;i++) if(exchange(s,b.route)) break
+      const shipments=b.level+Number(n.transit.ports.has(b))
+      for(let i=0;i<shipments;i++) if(exchange(s,b.route)) break
     }
   }
   if(s.time%5===0 && !s.sandbox) {
@@ -98,6 +101,21 @@ function pay(s,cost,factor=1) {
   if(s.sandbox) return
   s.cash-=cost.cash*factor
   s.alloy-=cost.alloy*factor
+}
+export function highway(s,a,b) {
+  if(!s.blocks.includes(a)||!s.blocks.includes(b)) return 'Missing endpoint'
+  const cost=plan(a,b),error=lineError(s,a,b)||afford(s,cost)
+  if(error) return error
+  pay(s,cost)
+  s.lines??=[]
+  s.lines.push([key(a.x,a.z),key(b.x,b.z)])
+}
+export function removeLine(s,i) {
+  const pair=s.lines?.[i]
+  if(!pair) return
+  const {grid}=network(s)
+  pay(s,plan(...pair.map(k=>grid.get(k))),-.5)
+  s.lines.splice(i,1)
 }
 export function build(s,type,x,z,rot) {
   if (!types.includes(type)||locked(s,type)) return 'Research required'
@@ -124,6 +142,7 @@ function connected(s) {
   return seen.size===s.blocks.length
 }
 export function recycle(s,b) {
+  if(s.lines?.some(pair=>pair.includes(key(b.x,b.z)))) return 'Remove attached highways first'
   if(b.type==='core') return 'Command must remain in place'
   const blocks=s.blocks.filter(n=>n!==b)
   if(!connected({blocks})) return 'Build another route before removing this link'
@@ -160,7 +179,7 @@ export function mission(s,n) {
   const goals=[
     ['Room to grow','Build a second habitat',count('habitat'),2],
     ['Raw materials','Operate an extractor',count('mine'),1],
-    ['Closed loop','Run a foundry next to an extractor',s.blocks.filter(b=>b.type==='forge'&&n.active.get(b)>b.level).length,1],
+    ['Closed loop','Link a foundry to an extractor',s.blocks.filter(b=>b.type==='forge'&&n.active.get(b)>b.level).length,1],
     ['New arrivals','Grow to 40 residents',s.crew,40],
     ['First contact','Trade at the spaceport',s.traded,1],
     ['Discovery','Operate a research lab',count('lab'),1],
@@ -200,5 +219,6 @@ export function loadSave(raw) {
       throw Error('Invalid module')
   })
   if(network(s).grid.size!==s.blocks.length||!connected(s)) throw Error('Invalid layout')
+  validateLines(s,network(s).grid)
   return s
 }

@@ -445,7 +445,6 @@ export function model(type,low=false) {
   }
   // Shared expansion kits leave the central roof, landing pad or portal clear.
   function expansion(kind,elite) {
-    const height=({residential:3.55,industrial:2.55,port:1.55})[kind]
     if(kind==='collector') {
       for(const s of [-1,1]) {
         beam(silver,[0,.4,0],[0,.91,s*3.13],.094)
@@ -461,23 +460,24 @@ export function model(type,low=false) {
       }
       return
     }
-    const top=height*(elite?1:.64)
-    radial(elite?4:2,(a,x,z,i)=>{
-      const r=2.86
-      beam(steel,[x*1.25,-.57,z*1.25],[x*r,.18,z*r],.17)
-      rounded(pearl,x*r,top*.5,z*r,.87,top+.53,.76,.16,a)
-      box(glass,x*3.25,top*.5,z*3.25,.62,top,.048,a)
-      const floors=kind==='residential'?6:3
-      for(let j=0;j<floors;j++)
-        box((j+i)%3?ice:warm,x*3.28,top*(j+.5)/floors,z*3.28,.47,.057,.032,a,0,1)
-      box(elite?gold:silver,x*r,top+.29,z*r,.66,.095,.48,a)
-      if(elite&&i%2===0) aerial(x*r,top+.32,z*r,.84)
-    },pi/4)
+    const r=kind==='residential'?2.19:kind==='port'?2.06:1.98
+    const light=kind==='industrial'?warm:ice
+    // Extend the hull downwards, following the existing tapered base.
+    disk(steel,r*.86,-.87,.42,r*.95)
+    ring(light,r*.94,-.83,.07,.055,1)
+    if(kind==='residential') deck(r,-1.23,.58)
+    else {
+      disk(black,r,-1.22,.36)
+      plates(r*.94,-1.04,.27,.11,16)
+      ring(light,r,-1.26,.034,.054,1)
+      disk(pearl,r*.83,-1.49,.22,r)
+    }
     if(elite) {
-      const y=kind==='port'?-.31:top*.68
-      ring(steel,2.87,y,.33,.2)
-      ring(ice,3.04,y,.036,.058,1)
-      ring(gold,2.87,y+.12,.17,.045)
+      disk(steel,r*.89,-1.7,.42,r*.79)
+      deck(r*.86,-2.03,.47)
+      ring(gold,r*.94,-1.82,.095,.075)
+      disk(pearl,r*.56,-2.39,.24,r*.83)
+      ring(light,r*.53,-2.51,.1,.047,1)
     }
   }
   const shapes={core:hub,halo,habitat,solar,garden,mine:()=>factory(true),forge:()=>factory(false),lab,dock,ship,bridge,
