@@ -188,7 +188,11 @@ export function createView(canvas,actions) {
     for(const b of state.blocks) {
       add(b.type,b)
       if(b.type==='garden') add('glass',b)
-      for(let j=1;j<b.level;j++) add('upgrade',{...b,y:-.18*(j-1)})
+      if(b.level>1) {
+        const kind=({solar:'collector',habitat:'residential',tower:'residential',hotel:'residential',
+          dock:'port',beacon:'port'})[b.type]||'industrial'
+        add('kit:'+kind+':'+b.level,b)
+      }
       if(b.type==='dock' && ships.length<10) {
         const ship=new T.Mesh(model('ship',low),hull)
         ship.userData.block=b
@@ -209,9 +213,13 @@ export function createView(canvas,actions) {
       m.userData.blocks=blocks
       blocks.forEach((b,i)=>{
         instance(m,i,b.x*pitch,b.y||0,b.z*pitch,b.rot*pi/2)
-        if(b.type) m.setColorAt(i,new T.Color(p.active.has(b)||type==='upgrade'?0xffffff:0x677483))
+        if(b.type) {
+          const tint=new T.Color(b.paint??0xffffff)
+          if(!p.active.has(b)) tint.multiplyScalar(.16)
+          m.setColorAt(i,tint)
+        }
       })
-      if(!['bridge','upgrade'].includes(type)) targets.push(m)
+      if(type!=='bridge') targets.push(m)
     }
     carts=batch(model('cart',low),hull,Math.min(routes.length,140),false)
     carts.frustumCulled=false

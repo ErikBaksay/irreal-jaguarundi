@@ -194,6 +194,7 @@ export function loadSave(raw) {
   for(const k of ['time','crew','stage','traded']) if(!Number.isInteger(s[k])) throw Error('Invalid count')
   s.blocks.forEach((b,i)=>{
     if((i?!types.includes(b.type):b.off)||![1,2,3].includes(b.level)||![0,1,2,3].includes(b.rot)||
+      (b.paint!==undefined&&(typeof b.paint!=='string'||!/^#[0-9a-f]{6}$/i.test(b.paint)))||
       (b.route!==undefined&&(b.type!=='dock'||!Number.isInteger(b.route)||!trades[b.route]))||
       !Number.isSafeInteger(b.x)||!Number.isSafeInteger(b.z)||typeof b.priority!=='boolean'||typeof b.off!=='boolean')
       throw Error('Invalid module')

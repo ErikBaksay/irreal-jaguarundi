@@ -168,6 +168,8 @@ function panel() {
   }
   if(b.type==='lab') body+=button('tech','Research designs','primary')
   if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
+  body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
+    button('copyPaint','Match type','soft')+button('clearPaint','Reset','soft')+'</div>'
   body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+tool('rotate',RotateCw,'Rotate module')
   if(b.type!=='core') body+=tool('toggle',Power,b.off?'Enable':'Disable',b.off?'neg':'')+
     (d.power<0?tool('priority',Star,b.priority?'Normal priority':'Prioritize power',b.priority?'active':''):'')+tool('remove',Trash2,'Recycle','neg')
@@ -405,6 +407,11 @@ function act(action) {
     $('bar').scrollLeft=0
   }
   if(a==='cancel') select(null)
+  if(a==='clearPaint'||a==='copyPaint') {
+    if(a==='clearPaint') delete b.paint
+    else for(const other of s.blocks) if(other.type===b.type) other.paint=b.paint||'#ffffff'
+    finish(a==='clearPaint'?'Factory finish restored':'Matching modules repainted')
+  }
   if(a==='rotate') {
     if(choice) {
       rotation=(rotation+1)%4
@@ -426,6 +433,7 @@ function act(action) {
     if(err) return notice(err)
     ping(true)
     finish('Upgraded to level '+b.level)
+    view.assemble(b)
   }
   if(a==='remove') modal('Recycle '+modules[b.type].name+'?',(s.sandbox?'':line('Recovered materials',cost(sim.salvage(b))))+
     '<div class="actions">'+button('close','Cancel','soft')+button('recycle','Recycle','danger')+'</div>')
@@ -451,6 +459,11 @@ $('import').onchange=async e=>{
     modal('Import station?','<p>Replace your '+(pending.sandbox?'sandbox':'campaign')+' save with this station of '+pending.blocks.length+' modules?</p><div class="actions">'+button('close','Cancel','soft')+button('load','Import','primary')+'</div>')
   }catch{modal('Invalid save','<p>Choose an Irreal Jaguarundi save exported from this game.</p>')}
 }
+$('panel').addEventListener('change',e=>{
+  if(e.target.id!=='paint'||!selected) return
+  selected.paint=e.target.value
+  finish()
+})
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-act]')
   if(target) act(target.dataset.act)
@@ -505,7 +518,7 @@ function loop(now) {
     }
     n=sim.stats(s,net)
     hud(false)
-    if(selected?.type==='forge') panel()
+    if(selected?.type==='forge'&&document.activeElement?.id!=='paint') panel()
   }
   view.animate(s.time+fraction,dt)
 }

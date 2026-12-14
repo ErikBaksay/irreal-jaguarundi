@@ -443,15 +443,54 @@ export function model(type,low=false) {
       box(steel,x,-.34,0,.18,.915,1.18)
     }
   }
+  // Shared expansion kits leave the central roof, landing pad or portal clear.
+  function expansion(kind,elite) {
+    const height=({residential:3.55,industrial:2.55,port:1.55})[kind]
+    if(kind==='collector') {
+      for(const s of [-1,1]) {
+        beam(silver,[0,.4,0],[0,.91,s*3.13],.094)
+        box(pearl,0,.91,s*2,.99,.14,2.38)
+        box(black,0,1,s*2,.92,.05,2.26,0,0,2)
+      }
+      if(elite) {
+        disk(steel,.32,1.39,1.65,.18)
+        ring(gold,1.18,2.16,.19,.14)
+        ring(ice,1.29,2.16,.04,.06,1)
+        radial(6,(a,x,z)=>beam(pearl,[0,1.62,0],[x*1.17,2.16,z*1.17],.048))
+        aerial(0,2.1,0,1.02)
+      }
+      return
+    }
+    const top=height*(elite?1:.64)
+    radial(elite?4:2,(a,x,z,i)=>{
+      const r=2.86
+      beam(steel,[x*1.25,-.57,z*1.25],[x*r,.18,z*r],.17)
+      rounded(pearl,x*r,top*.5,z*r,.87,top+.53,.76,.16,a)
+      box(glass,x*3.25,top*.5,z*3.25,.62,top,.048,a)
+      const floors=kind==='residential'?6:3
+      for(let j=0;j<floors;j++)
+        box((j+i)%3?ice:warm,x*3.28,top*(j+.5)/floors,z*3.28,.47,.057,.032,a,0,1)
+      box(elite?gold:silver,x*r,top+.29,z*r,.66,.095,.48,a)
+      if(elite&&i%2===0) aerial(x*r,top+.32,z*r,.84)
+    },pi/4)
+    if(elite) {
+      const y=kind==='port'?-.31:top*.68
+      ring(steel,2.87,y,.33,.2)
+      ring(ice,3.04,y,.036,.058,1)
+      ring(gold,2.87,y+.12,.17,.045)
+    }
+  }
   const shapes={core:hub,halo,habitat,solar,garden,mine:()=>factory(true),forge:()=>factory(false),lab,dock,ship,bridge,
     tower:()=>habitat(true),link:()=>{base(1.15);deck(.9,.26,.49);disk(white,.78,.64,.31,.41)},
     hotel:()=>{habitat();ring(gold,2.59,1.75,.36,.21);ring(warm,2.59,1.74,.38,.045,1)
       radial(6,(a,s,t)=>beam(pearl,[s*1.4,1,t*1.4],[s*2.57,1.76,t*2.57],.065))},
     reactor:()=>gateway(true),beacon:()=>gateway(false),
     cart:()=>{rounded(white,0,.17,0,.71,.27,.32,.08);box(glass,.16,.26,0,.21,.12,.3);box(ice,-.36,.16,0,.03,.094,.27,0,0,1)},
-    upgrade:()=>ring(gold,2.23,-.64,.12,.13),
   }
-  shapes[type]()
+  if(type.startsWith('kit:')) {
+    const [,kind,level]=type.split(':')
+    expansion(kind,level==='3')
+  } else shapes[type]()
   const g=mesh.done()
   cache.set(id,g)
   return g
