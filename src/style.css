@@ -3,8 +3,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:#03070f;overflow:hidden;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
-#sky,#space,#hud,#labels{position:fixed;inset:0}
-#sky{inset:-3%;background:linear-gradient(#0004,transparent 31%,transparent 67%,#0207128c),url('/orbit.png') center center/cover no-repeat;transform:translate(var(--sky-x,0),var(--sky-y,0));will-change:transform}
+#space,#hud,#labels{position:fixed;inset:0}
 #space{touch-action:none;cursor:grab;outline:none}
 #labels,#hud{pointer-events:none}
 #hud>*:not(header),header>*,#labels button{pointer-events:auto}
@@ -180,7 +179,6 @@ dialog .price{gap:6px}
   #panel p{margin:8px 0}
   #panel h2{font-size:18px}
   #panel .line{padding:8px 0}
-  #sky{background-position:93% center}
   .site{width:31px;height:31px;font-size:21px}
 }
 @media(max-height:610px){

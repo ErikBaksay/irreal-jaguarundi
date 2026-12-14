@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {model, pitch, hullMaterial} from './models.js'
 import {key, types} from './sim.js'
+import {createOrbit,sunlight} from './orbit.js'
 
 const V=T.Vector3, pi=Math.PI, axis=new V(0,1,0)
 const clamp=T.MathUtils.clamp
@@ -54,6 +55,10 @@ export function createView(canvas,actions) {
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,powerPreference:'high-performance'})
   const images=thumbnails(renderer)
   const camera=new T.PerspectiveCamera(31,1,.2,3000), scene=new T.Scene(), sun=lighting(scene)
+  const orbitSky=createOrbit(renderer,scene,camera)
+  const bounce=new T.DirectionalLight(0xfff0de,2.95)
+  bounce.position.set(-1,.92,.17)
+  scene.add(bounce)
   renderer.shadowMap.type=T.PCFSoftShadowMap
   renderer.shadowMap.enabled=true
   renderer.shadowMap.autoUpdate=false
@@ -72,6 +77,7 @@ export function createView(canvas,actions) {
     pixelRatio=Math.min(devicePixelRatio,quality==='Eco'?1:quality==='Ultra'?2:1.55)
     renderer.setPixelRatio(pixelRatio)
     renderer.setSize(innerWidth,innerHeight,false)
+    orbitSky.resize(innerWidth,innerHeight,quality)
     camera.aspect=aspect()
     camera.setViewOffset(innerWidth,innerHeight,0,innerHeight*.038,innerWidth,innerHeight)
   }
@@ -80,7 +86,7 @@ export function createView(canvas,actions) {
     const x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs)
     aim.set((x0+x1)*pitch*.5,0,(z0+z1)*pitch*.5)
     const extent=Math.max(3,x1-x0+1,z1-z0+1)
-    zoom=Math.max(38.5,54/aspect())*(extent/3)
+    zoom=Math.max(initial?38.5:53,54/aspect())*(extent/3)
     limit=Math.max(zoom*1.6,160)
     camera.far=Math.max(3000,limit*2)
     camera.updateProjectionMatrix()
@@ -301,16 +307,13 @@ export function createView(canvas,actions) {
     const id=[span,tx,tz].join()
     if(lastShadow!==id) {
       sun.target.position.set(tx,0,tz)
-      sun.position.set(-1,.74,.08).multiplyScalar(82).add(sun.target.position)
+      sun.position.copy(sunlight).multiplyScalar(100).add(sun.target.position)
       Object.assign(sun.shadow.camera,{left:-span,right:span,bottom:-span,top:span})
       sun.shadow.camera.updateProjectionMatrix()
       renderer.shadowMap.needsUpdate=true
       lastShadow=id
     }
-    if(Math.abs(azimuth-theta)+Math.abs(tilt-angle)>.00001) {
-      document.body.style.setProperty('--sky-x',Math.sin(theta-.57)*-2+'%')
-      document.body.style.setProperty('--sky-y',((angle-.57)*3)+'%')
-    }
+    orbitSky.update(time)
     halo.rotation.y=time*.048
     beacon.visible=time%2<.48
     for(let i=0;i<carts.count;i++) {
@@ -351,7 +354,7 @@ export function createView(canvas,actions) {
     }
     renderer.render(scene,camera)
   }
-  return {images,rebuild,animate,dolly,orbit,pan,frame,
+  return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
     choose(type,b,rot) {
       build=type
       rotation=rot

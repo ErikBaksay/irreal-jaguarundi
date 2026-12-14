@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {planet} from './orbit.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
 export const pitch = 7.6
@@ -44,7 +45,8 @@ export function hullMaterial() {
   m.onBeforeCompile=shader=>{
     shader.vertexShader='attribute float finish; varying vec3 surface, localPos;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\n surface=vec3(uv,finish); localPos=position;')
-    shader.fragmentShader='varying vec3 surface, localPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    Object.assign(shader.uniforms,planet)
+    shader.fragmentShader='uniform vec3 nadir; uniform float horizon; varying vec3 surface, localPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 coord=surface.xy;
       if(surface.z>2.5) {
@@ -72,8 +74,15 @@ export function hullMaterial() {
         diffuseColor.rgb*=mix(.56,1.,smoothstep(-1.,.25,localPos.y));
       }
     `).replace('#include <opaque_fragment>',`
-      float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
-      outgoingLight+=vec3(.08,.19,.31)*edge;
+      vec3 eye=normalize(vViewPosition);
+      float edge=pow(max(0.,1.-abs(dot(normal,eye))),3.);
+      vec3 reflected=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+      float altitude=horizon-dot(reflected,nadir);
+      float gloss=surface.z>1.5 ? .68 : .16;
+      if(surface.z>1.5 && surface.z<2.5) outgoingLight-=reflectedLight.directSpecular*.68;
+      outgoingLight+=vec3(.04,.12,.22)*edge;
+      outgoingLight+=vec3(.02,.21,.45)*(gloss+edge)*(
+          .23*(1.-smoothstep(-.05,.05,altitude))+.6*exp(-abs(altitude)*32.));
       #include <opaque_fragment>
     `)
   }

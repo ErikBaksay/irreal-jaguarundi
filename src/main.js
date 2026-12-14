@@ -466,11 +466,7 @@ try {
   view.setQuality(quality)
   begin(read('mode')==='sandbox')
   $('hud').hidden=true
-  await Promise.all([document.fonts.ready,new Promise(resolve=>{
-    const img=new Image()
-    img.onload=img.onerror=resolve
-    img.src='./orbit.png'
-  })])
+  await Promise.all([document.fonts.ready,view.ready])
   view.animate(s.time,0)
   $('splash').remove()
   $('hud').hidden=false

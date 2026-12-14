@@ -27,4 +27,4 @@ In the repository's **Settings → Pages**, select **GitHub Actions** as the sou
 
 ## Assets
 
-Station geometry, materials and animation are generated in the browser. The orbital backdrop is an original generated image. Sound effects use Web Audio. Three.js, Lucide and Inter are bundled locally with their [license notices](public/third-party.txt).
+Station geometry, materials and animation are generated in the browser. A camera-driven sky shader renders the planet, rings, moon, aurora and stars using original surface and dust textures. Sound effects use Web Audio. Three.js, Lucide and Inter are bundled locally with their [license notices](public/third-party.txt).
