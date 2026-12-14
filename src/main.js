@@ -140,6 +140,11 @@ function hint() {
     return
   }
   document.body.classList.toggle('placing',!!choice)
+  if(choice?.blocks) {
+    $('hint').innerHTML='<div class="glass"><b>'+choice.blocks.length+' modules</b>'+(s.sandbox?'':cost(choice.cost))+
+      'Tap + to copy'+tool('pin',Pin,'Keep building',pinned?'active':'')+tool('rotate',RotateCw,'Rotate district')+tool('cancel',X,'Cancel')+'</div>'
+    return
+  }
   const t=choice||preview, d=modules[t]
   if(!d) return $('hint').replaceChildren()
   const price=sim.locked(s,t)?value('science',d.tech):s.sandbox?'':cost(sim.price(t))
@@ -176,6 +181,7 @@ function panel() {
   if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
   const lines=n.transit.lines.filter(l=>l.a===b||l.b===b)
   body+=button('highways','Space highways · '+lines.length+'/4 '+icon(ChevronRight),'rowBtn')
+  if(b.type!=='core') body+=button('copyDistrict','Copy district'+icon(ChevronRight),'rowBtn')
   if(sim.canStyle(b.type)) body+='<div class="actions" aria-label="Architecture">'+sim.styles.map((name,i)=>
     button('style:'+i,name,i===(b.style||0)?'soft active':'soft')).join('')+'</div>'
   body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
@@ -241,9 +247,9 @@ function finish(msg,refresh=true) {
 }
 function site(b) {
   if(!choice) return
-  const error=sim.build(s,choice,b.x,b.z,rotation)
+  const error=choice.blocks?sim.placeDistrict(s,choice,b.x,b.z,rotation):sim.build(s,choice,b.x,b.z,rotation)
   if(error) return notice(error)
-  const name=modules[choice].name
+  const name=choice.blocks?'District':modules[choice].name
   if(!pinned&&!keys.has('shift')) select(null)
   ping(true)
   finish(name+' constructed')
@@ -340,6 +346,7 @@ function settings() {
 }
 function guide() {
   modal('Flight manual',`<h3>Build an orbital city</h3>
+    <p>For a highway, select a building → Space highways → Choose destination. Pick a second building and confirm Build highway. Try a habitat and a spaceport. Use Copy district to repeat a layout with its internal highways.</p>
     <p>Pick a design below, then a glowing + beside the station. Pin the design for repeated builds. Corridors form automatically. Select any building to inspect, rotate, upgrade or recycle it. Leave a path to Command.</p>
     <h3>Keep the station running</h3>
     <p>One cycle lasts 60 seconds at 1×. Each resident pays 12 credits and eats one food per cycle. Powered spaceports bring two people every five seconds when there are homes and food. Shortages drive people away.</p>
@@ -476,6 +483,19 @@ function act(action) {
     $('bar').scrollLeft=0
   }
   if(a==='cancel') select(null)
+  if(a==='copyDistrict') {
+    modal('Copy district','<p>Copy connected modules around '+stopName(b)+', including upgrades, colors, routes and internal highways. Command stays behind. Rotate to fit and pin to repeat.</p>'+
+      [0,1,2].map(r=>{
+        const template=sim.blueprint(s,b,r)
+        return button('stamp:'+r,'<span>'+(r?(2*r+1)+' × '+(2*r+1):'Selected module')+
+          '<br><small>'+template.blocks.length+' modules · '+template.lines.length+' highways</small></span>'+
+          (s.sandbox?icon(ChevronRight):cost(template.cost)),'rowBtn')
+      }).join(''))
+  }
+  if(a==='stamp') {
+    dialog.close()
+    select(null,sim.blueprint(s,b,Number(t)))
+  }
   if(a==='traffic') trafficReport()
   if(a==='inspectLine') {
     const stop=n.transit.lines[Number(t)].a

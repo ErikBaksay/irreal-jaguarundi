@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {model, pitch, hullMaterial, gardenScale} from './models.js'
-import {key, types} from './sim.js'
+import {key, types, rotateDistrict} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
 import {createHighways} from './highways.js'
@@ -75,7 +75,7 @@ export function createView(canvas,actions) {
   sun.shadow.camera.far=260
   const ray=new T.Raycaster(), plane=new T.Plane(axis,0)
   const aim=new V(), center=new V(), tmp=new V()
-  let net,state,production,low=false,quality='Auto',pixelRatio,build,rotation=0,selected,hover
+  let net,state,production,low=false,quality='Auto',pixelRatio,build,selected,hover
   let azimuth=.57,tilt=.57,theta=azimuth,angle=tilt,distance=40,zoom=40,limit=200
   const aspect=()=>innerWidth/innerHeight
   function size() {
@@ -138,7 +138,9 @@ export function createView(canvas,actions) {
     const a=pi*i/6
     sprite(blue,halo,Math.sin(a)*3.49,.89,Math.cos(a)*3.49,.72)
   }
-  const ghost=new T.Mesh(model('link'),assembly.preview)
+  const ghost=new T.Group()
+  let footprint=[]
+  const fits=site=>footprint.every(b=>!net.grid.has(key(site.x+b.x,site.z+b.z)))
   ghost.visible=false
   scene.add(ghost)
   const selection=new T.Mesh(new T.RingGeometry(2.83,2.89,96).rotateX(-pi/2),
@@ -227,6 +229,7 @@ export function createView(canvas,actions) {
     markers()
   }
   function markers() {
+    hover=null
     labels.replaceChildren()
     anchors=[]
     function point(b,cls,txt,title) {
@@ -243,14 +246,14 @@ export function createView(canvas,actions) {
       labels.append(el)
       anchors.push({el,b})
     }
-    if(build) for(const b of net.sites.values()) point(b,'site','+','Build here ('+b.x+', '+b.z+')')
+    if(build) for(const b of net.sites.values()) if(fits(b)) point(b,'site','+','Build here ('+b.x+', '+b.z+')')
     for(const b of state.blocks) if(!production.active.has(b)) point(b,'fault',b.off?'Ⅱ':'ϟ',b.off?'Disabled':'Power deficit')
   }
   function picking(x,y) {
     ray.setFromCamera({x:x/innerWidth*2-1,y:1-y/innerHeight*2},camera)
     if(build && ray.ray.intersectPlane(plane,tmp)) {
       const site=net.sites.get(key(Math.round(tmp.x/pitch),Math.round(tmp.z/pitch)))
-      if(site) return site
+      if(site&&fits(site)) return site
     }
     const hit=ray.intersectObjects(targets,false)[0]
     return hit?.object.userData.blocks[hit.instanceId]
@@ -412,10 +415,7 @@ export function createView(canvas,actions) {
       selection.material.opacity=selected?.96:.51
     }
     ghost.visible=!!(build&&hover&&!hover.type)
-    if(ghost.visible) {
-      ghost.position.set(hover.x*pitch,0,hover.z*pitch)
-      ghost.rotation.y=rotation*pi/2
-    }
+    if(ghost.visible) ghost.position.set(hover.x*pitch,0,hover.z*pitch)
     for(const {el,b} of anchors) {
       tmp.set(b.x*pitch,b.type?2:0,b.z*pitch).project(camera)
       const visible=Math.abs(tmp.x)<1&&Math.abs(tmp.y)<1&&Math.abs(tmp.z)<1
@@ -435,10 +435,16 @@ export function createView(canvas,actions) {
     },
     choose(type,b,rot) {
       build=type
-      rotation=rot
       selected=b
       hover=null
-      if(type) ghost.geometry=model(type,low)
+      ghost.clear()
+      footprint=type?.blocks?rotateDistrict(type,rot):[]
+      if(type) for(const part of footprint.length?footprint:[{type,x:0,z:0,rot}]) {
+        const mesh=new T.Mesh(model(part.type,low,part.level,part.style),assembly.preview)
+        mesh.position.set(part.x*pitch,0,part.z*pitch)
+        mesh.rotation.y=part.rot*pi/2
+        ghost.add(mesh)
+      }
       markers()
     },
     focus(b) {

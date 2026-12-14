@@ -167,6 +167,58 @@ export function build(s,type,x,z,rot) {
   pay(s,cost)
   s.blocks.push(block(type,x,z,rot))
 }
+export function blueprint(s,center,radius) {
+  const net=network(s),selected=new Set([center])
+  for(const b of selected) for(const next of net.near(b)) {
+    if(next.type!=='core'&&Math.max(Math.abs(next.x-center.x),Math.abs(next.z-center.z))<=radius)
+      selected.add(next)
+  }
+  // An edge anchor lets a solid district connect to an existing corridor.
+  const source=s.blocks.filter(b=>selected.has(b)&&b.type!=='core')
+  const anchor=source.reduce((a,b)=>a.x<=b.x?a:b)
+  const cost={cash:0,alloy:0}
+  function add(c) {cost.cash+=c.cash;cost.alloy+=c.alloy}
+  const index=new Map()
+  const blocks=source.map((b,i)=>{
+    index.set(key(b.x,b.z),i)
+    add(price(b.type))
+    for(let level=1;level<b.level;level++) add(price(b.type,level))
+    return {...b,x:b.x-anchor.x,z:b.z-anchor.z}
+  })
+  const lines=[]
+  for(const [a,b] of s.lines||[]) if(index.has(a)&&index.has(b)) {
+    const pair=[index.get(a),index.get(b)]
+    lines.push(pair)
+    add(plan(blocks[pair[0]],blocks[pair[1]]))
+  }
+  return {blocks,lines,cost}
+}
+export function rotateDistrict(template,rot) {
+  return template.blocks.map(b=>{
+    let {x,z}=b
+    for(let i=0;i<rot;i++) [x,z]=[z,-x]
+    return {...b,x,z,rot:(b.rot+rot)%4}
+  })
+}
+export function placeDistrict(s,template,x,z,rot) {
+  const net=network(s)
+  if(!net.sites.has(key(x,z))) return 'Choose a free connection'
+  const blocks=rotateDistrict(template,rot)
+  for(const b of blocks) {
+    b.x+=x
+    b.z+=z
+    if(net.grid.has(key(b.x,b.z))) return 'District overlaps another module'
+    if(locked(s,b.type)) return 'Research required'
+  }
+  const error=afford(s,template.cost)
+  if(error) return error
+  pay(s,template.cost)
+  s.blocks.push(...blocks)
+  for(const pair of template.lines) {
+    s.lines??=[]
+    s.lines.push(pair.map(i=>key(blocks[i].x,blocks[i].z)))
+  }
+}
 export function upgrade(s,b) {
   if(b.level>=3||['link','core'].includes(b.type)) return 'Maximum level'
   const cost=price(b.type,b.level), error=afford(s,cost)
