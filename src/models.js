@@ -370,9 +370,51 @@ export function model(type,low=false,level=1,style=0) {
     }
     if(tower) aerial(twin?1.16:0,roof+.36,0,1.5)
   }
+  function terraces(n,tower) {
+    // Shift each pair of floors to expose a garden on the slab below.
+    const tree=new T.DodecahedronGeometry(1,0)
+    for(let i=0;i<n;i++) {
+      const side=i%4<2?1:-1,x=side*.44,y=.36+i*.71
+      rounded(white,x,y-.285,0,3.54,.15,2.44,.075)
+      box(glass,x,y,0,3.16,.5,2.08,0,0,3)
+      rounded(pearl,x,y+.287,0,3.52,.135,2.42,.067)
+      for(const sign of [-1,1]) {
+        box(i%2?warm:ice,x,y+.199,sign*1.053,3.12,.025,.03,0,0,1)
+        if(!low) for(let j=-3;j<=3;j++)
+          box(gold,x+j*.46,y,sign*1.056,.033,.43,.042)
+      }
+      if(i%2===0&&i>0) {
+        const edge=-side*1.79
+        rounded(steel,edge,y-.272,0,.61,.16,2.17,.06)
+        box(0x356459,edge,y-.182,0,.54,.04,2.04)
+        for(let j=-2;j<=2;j++) {
+          const h=j%2?.18:.29
+          mesh.add(tree,j%2?0x9db958:0x398669,edge,y-.12+h*.58,j*.39,.18,h,.21,j)
+        }
+        box(ice,edge-side*.314,y-.242,0,.019,.027,2,0,0,1)
+      }
+    }
+    const y=n*.71,x=(n-1)%4<2?.44:-.44
+    rounded(gold,x,y+.05,0,3.42,.1,2.32,.05)
+    rounded(white,x,y+.13,0,3.31,.1,2.23,.05)
+    if(!extra) trees(.86,y+.18,low?8:28)
+    else {
+      // A luminous infinity pool, then a cantilevered observation suite.
+      rounded(0x116c85,x,y+.18,.4,2.94,.07,1.08,.035)
+      box(0x22bddd,x,y+.22,.4,2.8,.015,.96,0,0,1)
+      rounded(steel,x,y+.28,-.62,2.9,.26,.66,.09)
+      if(extra===2) {
+        box(glass,x,y+.71,-.62,2.78,.65,.63,0,0,3)
+        rounded(white,x,y+1.07,-.24,3.54,.15,1.84,.075)
+        box(warm,x,y+.982,.57,3.16,.03,.046,0,0,1)
+      }
+    }
+    if(tower) aerial(x-1.23,y+[.18,.41,1.145][extra],-.62,1.34)
+  }
   function habitat(tower=false) {
     base(2.18)
     const n=(tower?7:3)+extra*(tower?3:2)
+    if(style===3) return terraces(n,tower)
     if(style) return residence(n,tower)
     const taper=(tower?.81:.5)/(n-1)
     for(let i=0;i<n;i++) deck(1.95-i*taper,.36+i*.71,.65)

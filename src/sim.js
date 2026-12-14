@@ -15,7 +15,7 @@ export const modules = {
   hotel: {name:'Resort', cost:3200, metal:160, power:-30, cash:1400, tech:125, beside:'dock', info:'Luxury orbital suites earn 1,400 credits per cycle. Link to a spaceport for a tourism bonus.'},
   beacon: {name:'Star gate', cost:6500, metal:360, power:-72, tech:200, cash:3200, info:'Opens an interstellar trade route worth 3,200 credits per cycle.'},
 }
-export const styles=['Orbit','Helix','Twins']
+export const styles=['Orbit','Helix','Twins','Terrace']
 export const canStyle=type=>['habitat','tower','hotel'].includes(type)
 export const types = Object.keys(modules).slice(1)
 export const key = (x,z) => x+','+z

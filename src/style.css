@@ -87,6 +87,7 @@ p{font-size:13px;line-height:1.6;color:#b7c6d8;margin:12px 0}
 .finish input{width:32px;height:30px;background:transparent;border:none;cursor:pointer;padding:0}
 .finish .soft{min-height:30px;font-size:11px;padding:5px 7px}
 .actions button{flex:1}
+.actions[aria-label="Architecture"]{display:grid;grid-template-columns:1fr 1fr}
 .actions .icon{flex:0 0 38px}
 .soft,.primary,.danger{border-radius:11px;padding:11px 13px;font-size:13px;font-weight:550;min-height:38px}
 .soft{background:#ffffff10;border:1px solid #ffffff10}

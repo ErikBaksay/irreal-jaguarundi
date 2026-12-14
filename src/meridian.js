@@ -19,6 +19,7 @@ export function meridian() {
   layouts.forEach((row,z)=>[...row].forEach((letter,x)=>{
     if(!legend[letter]) return
     const b=block(legend[letter],x-3,z-3,letter==='S'?Number(x>3):0)
+    if(letter==='T'&&x>3) b.style=3
     if(letter==='R') b.level=3
     if(letter==='=') b.level=2
     city.blocks.push(b)
