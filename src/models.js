@@ -89,8 +89,10 @@ export function hullMaterial() {
   return m
 }
 
-export function model(type,low=false) {
-  const id=type+low
+export const gardenScale=level=>1+.19*(level-1)
+export function model(type,low=false,level=1) {
+  const extra=level-1
+  const id=type+low+level
   if(cache.has(id)) return cache.get(id)
   const mesh=new Hull()
   const box=(c,x,y,z,w,h,d,angle=0,rx=0,k=0)=>mesh.add(unit,c,x,y,z,w,h,d,angle,rx,k)
@@ -278,8 +280,9 @@ export function model(type,low=false) {
   }
   function habitat(tower=false) {
     base(2.18)
-    const n=tower?7:3
-    for(let i=0;i<n;i++) deck(1.95-i*(tower?.135:.25),.36+i*.71,.65)
+    const n=(tower?7:3)+extra*(tower?3:2)
+    const taper=(tower?.81:.5)/(n-1)
+    for(let i=0;i<n;i++) deck(1.95-i*taper,.36+i*.71,.65)
     const y=n*.71+.09,r=tower?1.06:1.43
     plates(r,y,.29,.18,12)
     trees(r-.15,y-.03,low?12:65)
@@ -293,7 +296,7 @@ export function model(type,low=false) {
       },pi/12)
       radial(4,(a,s,t)=>{
         for(let i=1;i<n;i++) {
-          const d=1.95-i*(tower?.135:.25), h=.36+i*.71
+          const d=1.95-i*taper, h=.36+i*.71
           box(steel,s*d,h,t*d,.28,.69,.32,a)
           box(white,s*(d+.167),h,t*(d+.167),.21,.64,.084,a)
           box(gold,s*(d+.217),h-.18,t*(d+.217),.22,.085,.034,a)
@@ -329,6 +332,16 @@ export function model(type,low=false) {
   }
   function dock() {
     base(2.06)
+    for(let i=0;i<extra;i++) {
+      const z=i?2.45:-2.45
+      rounded(steel,0,.08,z,4.52,.38,1.31,.14)
+      for(let j=-2;j<=2;j++) {
+        const x=j*.84
+        rounded(j%2?orange:pearl,x,.55,z,.76,.58,1.03,.075)
+        box(steel,x,.86,z,.55,.045,.81)
+        box(ice,x,.898,z,.38,.025,.065,0,0,1)
+      }
+    }
     rounded(steel,0,.01,0,4.89,.54,3.32,.21)
     rounded(pearl,0,.29,0,4.78,.22,3.29,.1)
     box(black,0,.412,0,4.34,.04,2.69)
@@ -371,8 +384,10 @@ export function model(type,low=false) {
   }
   function factory(mine) {
     base(1.95)
-    radial(6,(a,s,t,i)=>{
-      const x=s*1.53,z=t*1.53,h=1+(i%2)*.48
+    const radius=1.53+.31*extra
+    if(extra) disk(pearl,radius+.38,.03,.24,radius+.47)
+    radial(6+extra*2,(a,s,t,i)=>{
+      const x=s*radius,z=t*radius,h=1+(i%2)*.48+extra*.27
       disk(steel,.48,h/2,h,.48,x,z,16)
       disk(i%2?gold:pearl,.5,h*.54,h*.58,.5,x,z,16)
       disk(silver,.51,h,.13,.43,x,z,16)
@@ -402,19 +417,33 @@ export function model(type,low=false) {
     for(const z of [-1,1]) beam(silver,[0,2,z],[0,3.3,-.2],.04)
     mesh.add(sphere,ice,0,3.31,-.2,.16,.16,.16,0,0,1)
     aerial(1.4,.82,0,1.61)
+    for(let i=0;i<extra;i++) {
+      const z=i?-2.28:2.28
+      beam(steel,[0,.36,0],[0,.36,z],.26)
+      disk(pearl,.71,.52,.45,.52,0,z)
+      disk(steel,.27,.97,.45,.21,0,z)
+      mesh.add(new T.SphereGeometry(.83,24,8,0,tau,pi*.65,pi*.35),white,0,1.97,z,1,1,1,0,i?.4:-.4)
+      beam(ice,[0,1.14,z],[0,1.94,z],.04,1)
+    }
   }
   function gateway(reactor) {
     base(2)
     if(reactor) {
-      disk(steel,1.45,1.04,2.2,1.22)
-      for(let i=0;i<6;i++) ring(i%2?ice:pearl,1.42,.38+i*.33,.33,.19,i%2)
-      disk(white,1.62,2.24,.4,.94)
-      ring(ice,.68,2.46,.18,.09,1)
+      const rise=.99*extra
+      disk(steel,1.45,1.04+rise/2,2.2+rise,1.22)
+      for(let i=0;i<6+3*extra;i++) ring(i%2?ice:pearl,1.42,.38+i*.33,.33,.19,i%2)
+      disk(white,1.62,2.24+rise,.4,.94)
+      ring(ice,.68,2.46+rise,.18,.09,1)
     } else {
+      for(let i=0;i<extra;i++) {
+        const z=i?.79:-.79
+        mesh.add(new T.TorusGeometry(2.48,.21,8,64),gold,0,2.61,z)
+        mesh.add(new T.TorusGeometry(2.48,.09,8,64),ice,0,2.61,z*1.28,1,1,1,0,0,1)
+      }
       for(const z of [-.31,0,.31]) {
         mesh.add(new T.TorusGeometry(2.48,z?.195:.16,10,64),z?white:ice,0,2.61,z,1,1,1,0,0,z?0:1)
       }
-      radial(16,(a,s,t)=>beam(gold,[s*2.48,t*2.48+2.61,-.48],[s*2.48,t*2.48+2.61,.48],.09))
+      radial(16,(a,s,t)=>beam(gold,[s*2.48,t*2.48+2.61,extra?-.79:-.48],[s*2.48,t*2.48+2.61,extra===2?.79:.48],.09))
     }
   }
   function bridge() {
@@ -443,41 +472,18 @@ export function model(type,low=false) {
       box(steel,x,-.34,0,.18,.915,1.18)
     }
   }
-  // Shared expansion kits leave the central roof, landing pad or portal clear.
-  function expansion(kind,elite) {
-    if(kind==='collector') {
-      for(const s of [-1,1]) {
-        beam(silver,[0,.4,0],[0,.91,s*3.13],.094)
-        box(pearl,0,.91,s*2,.99,.14,2.38)
-        box(black,0,1,s*2,.92,.05,2.26,0,0,2)
-      }
-      if(elite) {
-        disk(steel,.32,1.39,1.65,.18)
-        ring(gold,1.18,2.16,.19,.14)
-        ring(ice,1.29,2.16,.04,.06,1)
-        radial(6,(a,x,z)=>beam(pearl,[0,1.62,0],[x*1.17,2.16,z*1.17],.048))
-        aerial(0,2.1,0,1.02)
-      }
-      return
+  function collector() {
+    for(const s of [-1,1]) {
+      beam(silver,[0,.4,0],[0,.91,s*3.13],.094)
+      box(pearl,0,.91,s*2,.99,.14,2.38)
+      box(black,0,1,s*2,.92,.05,2.26,0,0,2)
     }
-    const r=kind==='residential'?2.19:kind==='port'?2.06:1.98
-    const light=kind==='industrial'?warm:ice
-    // Extend the hull downwards, following the existing tapered base.
-    disk(steel,r*.86,-.87,.42,r*.95)
-    ring(light,r*.94,-.83,.07,.055,1)
-    if(kind==='residential') deck(r,-1.23,.58)
-    else {
-      disk(black,r,-1.22,.36)
-      plates(r*.94,-1.04,.27,.11,16)
-      ring(light,r,-1.26,.034,.054,1)
-      disk(pearl,r*.83,-1.49,.22,r)
-    }
-    if(elite) {
-      disk(steel,r*.89,-1.7,.42,r*.79)
-      deck(r*.86,-2.03,.47)
-      ring(gold,r*.94,-1.82,.095,.075)
-      disk(pearl,r*.56,-2.39,.24,r*.83)
-      ring(light,r*.53,-2.51,.1,.047,1)
+    if(level===3) {
+      disk(steel,.32,1.39,1.65,.18)
+      ring(gold,1.18,2.16,.19,.14)
+      ring(ice,1.29,2.16,.04,.06,1)
+      radial(6,(a,x,z)=>beam(pearl,[0,1.62,0],[x*1.17,2.16,z*1.17],.048))
+      aerial(0,2.1,0,1.02)
     }
   }
   const shapes={core:hub,halo,habitat,solar,garden,mine:()=>factory(true),forge:()=>factory(false),lab,dock,ship,bridge,
@@ -487,11 +493,13 @@ export function model(type,low=false) {
     reactor:()=>gateway(true),beacon:()=>gateway(false),
     cart:()=>{rounded(white,0,.17,0,.71,.27,.32,.08);box(glass,.16,.26,0,.21,.12,.3);box(ice,-.36,.16,0,.03,.094,.27,0,0,1)},
   }
-  if(type.startsWith('kit:')) {
-    const [,kind,level]=type.split(':')
-    expansion(kind,level==='3')
-  } else shapes[type]()
+  shapes[type]()
+  if(type==='solar'&&extra) collector()
   const g=mesh.done()
+  if(type==='garden') {
+    const scale=gardenScale(level)
+    g.scale(scale,scale,scale)
+  }
   cache.set(id,g)
   return g
 }

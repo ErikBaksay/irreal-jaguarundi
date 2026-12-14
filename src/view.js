@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {model, pitch, hullMaterial} from './models.js'
+import {model, pitch, hullMaterial, gardenScale} from './models.js'
 import {key, types} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
@@ -189,13 +189,8 @@ export function createView(canvas,actions) {
       groups.get(type).push(b)
     }
     for(const b of state.blocks) {
-      add(b.type,b)
-      if(b.type==='garden') add('glass',b)
-      if(b.level>1) {
-        const kind=({solar:'collector',habitat:'residential',tower:'residential',hotel:'residential',
-          dock:'port',beacon:'port'})[b.type]||'industrial'
-        add('kit:'+kind+':'+b.level,b)
-      }
+      add(b.type+':'+b.level,b)
+      if(b.type==='garden') add('glass:'+b.level,b)
       if(b.type==='dock' && ships.length<10) {
         const ship=new T.Mesh(model('ship',low),hull)
         ship.userData.block=b
@@ -210,11 +205,13 @@ export function createView(canvas,actions) {
         if(p.active.has(b)&&p.active.has(other)) routes.push(route)
       }
     }
-    for(const [type,blocks] of groups) {
+    for(const [design,blocks] of groups) {
+      const [type,tier]=design.split(':'),level=Number(tier)||1
       const dome=type==='glass'
-      const m=batch(dome?canopy:model(type,low),dome?glass:hull,blocks.length,!dome)
+      const m=batch(dome?canopy:model(type,low,level),dome?glass:hull,blocks.length,!dome)
       m.userData.blocks=blocks
       blocks.forEach((b,i)=>{
+        dummy.scale.setScalar(dome?gardenScale(level):1)
         instance(m,i,b.x*pitch,b.y||0,b.z*pitch,b.rot*pi/2)
         if(b.type) {
           const tint=new T.Color(b.paint??0xffffff)
@@ -224,6 +221,7 @@ export function createView(canvas,actions) {
       })
       if(type!=='bridge') targets.push(m)
     }
+    dummy.scale.setScalar(1)
     carts=batch(model('cart',low),hull,Math.min(routes.length,140),false)
     carts.frustumCulled=false
     markers()
@@ -429,7 +427,7 @@ export function createView(canvas,actions) {
   return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
     photograph,fly,stopTour,
     assemble(b) {
-      assembly.start(b,model(b.type,low))
+      assembly.start(b,model(b.type,low,b.level))
     },
     capture() {
       renderer.render(scene,camera)
