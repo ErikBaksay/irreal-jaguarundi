@@ -226,3 +226,15 @@ dialog .price{gap:6px}
 @media(max-height:610px){
   #hint>div small{display:none}
 }
+
+.railMap{overflow:auto;max-height:36dvh;border:1px solid var(--edge);border-radius:16px;background:radial-gradient(ellipse at center,#11253c,#060e19);scrollbar-width:thin}
+.railMap>div{position:relative;margin:auto}
+.railMap svg{display:block;width:100%;height:100%}
+.railMap button{position:absolute;width:36px;height:36px;font-size:11px;font-weight:650}
+.railMap span{display:grid;place-items:center;min-width:21px;height:21px;border-radius:6px;background:#102234;color:#cddced;border:1px solid #7998af}
+.railMap .road span{border-radius:50%;border-color:#607d97}
+.railMap .home span{color:#8ce5ff;border-color:#76d9ff}
+.railMap .job span{color:#92ffd6;border-color:#55be98}
+.railMap .alert span{color:#ffb99b;background:#461f1d;border-color:#ff8662;padding:0 3px}
+.railMap button:is(:hover,:focus-visible) span{background:#356780;color:white}
+dialog .mapKey{font-size:12px;color:var(--muted)}

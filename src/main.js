@@ -7,6 +7,7 @@ import * as sim from './sim.js'
 import {createView} from './view.js'
 import {createSoundscape} from './soundscape.js'
 import {meridian} from './meridian.js'
+import {transitMap} from './transit-map.js'
 import {addService,capacity,isHome,isJob,pathsFrom} from './transit.js'
 
 const $=id=>document.getElementById(id)
@@ -194,7 +195,7 @@ function panel() {
 const stopName=b=>modules[b.type].name+' ('+b.x+', '+b.z+')'
 function trafficReport() {
   const {roads,lines,riders}=n.transit
-  modal('Transport network',line('Highway tiles',roads.length)+line('Commuters',riders+' / '+s.crew)+
+  modal('Transport network',transitMap(s.blocks,net,n.transit,stopName)+line('Highway tiles',roads.length)+line('Commuters',riders+' / '+s.crew)+
     '<p>Place adjoining highway tiles beside housing and workplaces. Connected workplaces gain 15% output. Connect a farm, mine or foundry to a port for an extra shipment.</p>'+
     button('roads','Build highway','primary')+
     '<p>Buses follow the shortest road. Each worker fills one seat on every tile along the route. Upgrade busy roads for 12 more seats. Earlier lines take priority.</p>'+
@@ -266,6 +267,11 @@ function modal(title,body) {
   el.innerHTML=heading(title)+body
   if(!el.open) el.showModal()
   el.scrollTop=0
+  const map=el.querySelector('.railMap')
+  if(map) {
+    map.scrollLeft=Number(map.dataset.x)-map.clientWidth/2
+    map.scrollTop=Number(map.dataset.y)-map.clientHeight/2
+  }
 }
 function overview() {
   const stock=Object.entries(resources).map(([k,[,name]])=>{
@@ -513,6 +519,12 @@ function act(action) {
     select(null,sim.blueprint(s,b,Number(t)))
   }
   if(a==='traffic') trafficReport()
+  if(a==='locate') {
+    dialog.close()
+    const stop=s.blocks[Number(t)]
+    select(stop)
+    view.focus(stop)
+  }
   if(a==='roads') {
     dialog.close()
     page=0
@@ -530,9 +542,10 @@ function act(action) {
   }
   if(a==='manage') {
     const l=n.transit.lines[Number(t)]
-    modal('Bus line '+(Number(t)+1),'<p>'+stopName(l.a)+' → '+stopName(l.b)+'</p>'+
+    const ids=new Map(s.blocks.map((block,i)=>[block,i]))
+    modal('Bus line '+(Number(t)+1),transitMap(s.blocks,net,n.transit,stopName,l)+'<p>'+stopName(l.a)+' → '+stopName(l.b)+'</p>'+
       line('Commuters',l.riders)+line('Highway tiles',l.path.length)+
-      l.path.map(r=>line(stopName(r),(n.transit.loads.get(r)||0)+' / '+capacity(r))).join('')+
+      l.path.map(r=>button('locate:'+ids.get(r),stopName(r)+' · '+(n.transit.loads.get(r)||0)+' / '+capacity(r)+icon(ChevronRight),'rowBtn')).join('')+
       (Number(t)?button('first:'+t,'Give first priority','primary'):'')+
       button('disband:'+t,'Stop service','danger')+button('traffic','Back to network','rowBtn'))
   }
