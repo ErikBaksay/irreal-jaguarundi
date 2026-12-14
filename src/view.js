@@ -442,7 +442,12 @@ export function createView(canvas,actions) {
   }
   return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
     photograph,fly,stopTour,
-    commuters(lines) {production.transit.lines=lines},
+    commuters(transit) {
+      const previous=production.transit.lines
+      if(transit.lines.some(({path},i)=>path.length!==previous[i].path.length||
+        path.some((road,j)=>road!==previous[i].path[j]))) highways.rebuild(transit,low)
+      production.transit=transit
+    },
     assemble(b) {
       assembly.start(b.type==='link'?{...b,rot:0}:b,model(b.type,low,b.level,b.type==='link'?roadMask(b):b.style))
     },

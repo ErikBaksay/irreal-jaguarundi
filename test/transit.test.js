@@ -137,3 +137,40 @@ test('ore trucks boost extraction and processing within endpoint limits',()=>{
   road.off=true
   assert.equal(stats(s).transit.outbound.size,0)
 })
+
+test('trucks divert around a busy shortcut and return after a road upgrade',()=>{
+  const s=start(true),home=s.blocks[1],dock=s.blocks[4]
+  const shortcut=block('link',1,1),mine=block('mine',1,2)
+  const bypass=[2,1,0].map(z=>block('link',2,z))
+  s.blocks.push(shortcut,mine,...bypass)
+  const net=network(s)
+  addService(s,net,home,dock)
+  addService(s,net,mine,dock)
+  const t=stats(s).transit
+  assert.deepEqual(t.lines[1].path,bypass)
+  assert.equal(t.lines[1].detour,true)
+  assert.equal(t.shipments,1)
+  assert.equal(t.loads.get(shortcut),8)
+  bypass[1].off=true
+  assert.equal(stats(s).transit.lines[1].reason,'Road full')
+  bypass[1].off=false
+  upgrade(s,shortcut)
+  assert.deepEqual(stats(s).transit.lines[1].path,[shortcut])
+})
+
+test('buses take a longer route only when it increases ridership',()=>{
+  const s=start(true),home=s.blocks[1],dock=s.blocks[4]
+  const shortcut=block('link',1,1),mine=block('mine',2,1)
+  const bypass=[0,1,2].map(x=>block('link',x,2))
+  s.blocks.push(shortcut,mine,...bypass)
+  const net=network(s)
+  addService(s,net,home,dock)
+  addService(s,net,home,mine)
+  s.crew=12
+  assert.deepEqual(stats(s).transit.lines[1].path,[shortcut])
+  s.crew=16
+  const t=stats(s).transit
+  assert.deepEqual(t.lines[1].path,bypass)
+  assert.equal(t.riders,16)
+  assert.equal(t.loads.get(shortcut),8)
+})

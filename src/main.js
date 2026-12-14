@@ -8,7 +8,7 @@ import {createView} from './view.js'
 import {createSoundscape} from './soundscape.js'
 import {meridian} from './meridian.js'
 import {transitMap} from './transit-map.js'
-import {addService,capacity,connects,isHome,isJob,isProducer,pathsFrom} from './transit.js'
+import {addService,capacity,connects,isHome,isJob,isProducer,pathsFrom,planService} from './transit.js'
 
 const $=id=>document.getElementById(id)
 const {modules,types}=sim
@@ -199,10 +199,10 @@ function trafficReport() {
   modal('Transport network',transitMap(s.blocks,net,n.transit,stopName)+line('Highway tiles',roads.length)+line('Commuters',riders+' / '+s.crew)+
     '<p>Place adjoining highway tiles beside housing and workplaces. Connected workplaces gain 15% output. Connect a farm, mine or foundry to a port for an extra shipment.</p>'+
     button('roads','Build highway','primary')+
-    '<p>A worker uses one space and a truck uses six on each road tile. Upgrades add 12 spaces. Earlier lines take priority.</p>'+
+    '<p>A worker uses one space and a truck uses six on each road tile. Upgrades add 12 spaces. Earlier lines take priority. Services take a detour if it lets them carry more.</p>'+
     lines.map((l,i)=>button('manage:'+i,'<span><b style="color:#'+l.color.toString(16).padStart(6,'0')+'">● '+(l.freight?'Truck ':'Bus ')+(i+1)+'</b> · '+
       (l.online?(l.freight?l.reason||'Hauling':l.riders+' riders'):l.path.length?'No power':'Road missing')+
-      '<br><small>'+stopName(l.a)+' → '+stopName(l.b)+'</small></span>'+icon(ChevronRight),'rowBtn')).join('')+
+      (l.detour?' · Detour':'')+'<br><small>'+stopName(l.a)+' → '+stopName(l.b)+'</small></span>'+icon(ChevronRight),'rowBtn')).join('')+
     '<p>Start a bus or truck line</p>'+s.blocks.map((b,i)=>isHome(b)||isProducer(b)?button('newLine:'+i,stopName(b)+icon(ChevronRight),'rowBtn'):'').join(''))
 }
 function newLine(i) {
@@ -211,9 +211,10 @@ function newLine(i) {
     if(!connects(home,job)) return ''
     const path=pathTo(job)
     if(!path.length||n.transit.lines.some(l=>l.a===home&&l.b===job)) return ''
-    return button('run:'+i+','+j,'<span>'+stopName(job)+'<br><small>'+path.length+' road tiles · '+
-      (!n.active.has(home)||!n.active.has(job)?'Offline':truck?
-        (job.type==='dock'?'+1 shipment / cycle':'+25% throughput'):8*job.level-(n.transit.jobs.get(job)||0)+' open seats')+'</small></span>'+icon(Plus),'rowBtn')
+    const proposal=planService(net,n.active,n.transit,home,job,path)
+    const benefit=proposal.reason||(truck?(job.type==='dock'?'+1 shipment / cycle':'+25% throughput'):proposal.riders+' riders')
+    return button('run:'+i+','+j,'<span>'+stopName(job)+'<br><small>'+proposal.path.length+' road tiles · '+
+      benefit+(proposal.detour?' · Detour':'')+'</small></span>'+icon(Plus),'rowBtn')
   }).join('')
   modal(truck?'Start truck line':'Start bus line','<p>From '+stopName(home)+'. '+(truck?
     'Each active truck adds 25% of base output at its origin. Deliver to a spaceport for one extra shipment or haul ore to a foundry to boost processing. Each endpoint allows one truck per level in each direction.':
@@ -677,7 +678,7 @@ function loop(now) {
     const previous=n
     n=sim.stats(s,net)
     hud(false)
-    view.commuters(n.transit.lines)
+    view.commuters(n.transit)
     if(selected&&(selected.type==='forge'||previous.transit.riders!==n.transit.riders)&&document.activeElement?.id!=='paint') panel()
   }
   view.animate(s.time+fraction,dt)
