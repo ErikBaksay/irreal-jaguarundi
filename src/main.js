@@ -188,6 +188,15 @@ function panel() {
 }
 let origin=null,destination=null
 const stopName=b=>modules[b.type].name+' ('+b.x+', '+b.z+')'
+function trafficReport() {
+  const routes=n.transit.lines.map((l,i)=>({l,i})).sort((a,b)=>b.l.traffic-a.l.traffic)
+  modal('Highway traffic','<p>Trains take the fewest powered links. Cyan carries passengers, amber carries freight and violet marks idle service. Each module level adds one unit per service.</p>'+
+    '<p>Red tracks slow down and cost 40 credits per cycle for each unit above six. Build shortcuts to divert traffic.</p>'+
+    line('Congestion cost',value('cash',num(n.transit.surcharge)+' / cy'))+
+    routes.map(({l,i})=>button('inspectLine:'+i,'<span>'+stopName(l.a)+' → '+stopName(l.b)+
+      '<br><small>'+(l.online?l.passenger+' passenger · '+l.freight+' freight':'Offline')+'</small></span>'+
+      (l.excess?'<span class="neg">−'+l.excess*40+'</span>':icon(ChevronRight)),'rowBtn')).join(''))
+}
 function roadMenu(b) {
   let list=''
   n.transit.lines.forEach((l,i)=>{
@@ -195,6 +204,7 @@ function roadMenu(b) {
     list+=button('cut:'+i,stopName(l.a===b?l.b:l.a)+' · '+(l.online?l.power+' MW':'Offline')+icon(Trash2),'rowBtn')
   })
   modal('Space highways','<h3>'+stopName(b)+'</h3>'+list+
+    (list?button('traffic','Network traffic','soft'):'')+
     '<p>Connect modules across the station. Powered lines share benefits across transfers. Each line uses 2 MW plus 1 MW per grid unit, after buildings receive power.</p>'+
     '<p>Linked extractors and foundries, or labs and biospheres, each gain 50% output and throughput. Spaceports boost housing and resorts by 50%. Habitats boost spaceport income. Freight from farms, mines or foundries adds one automatic shipment per port per cycle.</p>'+
     button('draw','Choose destination','primary'))
@@ -271,6 +281,7 @@ function overview() {
   }).join('')
   modal('Station overview','<div class="eyebrow">'+slot()+' · '+s.blocks.length+' modules</div>'+stock+
     '<p>'+n.active.size+' online · '+n.linked+' linked · '+n.docks+' arrival capacity</p>'+
+    (n.transit.lines.length?button('traffic','Highway traffic'+(n.transit.surcharge?' · −'+num(n.transit.surcharge)+' / cy':'')+icon(ChevronRight),'rowBtn'):'')+
     (n.demand>n.power?'<p class="neg">Add solar arrays or disable a consumer. The star on a module gives it first access to power.</p>':'')+
     (n.efficiency<1?'<p class="neg">Add extractors or import ore to supply your foundries.</p>':'')+
     '<div class="actions">'+button('trade','Trade','soft')+button('tech','Technology','soft')+button('help','Guide','soft')+'</div>')
@@ -465,6 +476,13 @@ function act(action) {
     $('bar').scrollLeft=0
   }
   if(a==='cancel') select(null)
+  if(a==='traffic') trafficReport()
+  if(a==='inspectLine') {
+    const stop=n.transit.lines[Number(t)].a
+    dialog.close()
+    select(stop)
+    view.focus(stop)
+  }
   if(a==='highways') roadMenu(b)
   if(a==='draw') {
     dialog.close()

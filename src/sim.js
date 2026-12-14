@@ -55,6 +55,7 @@ export function stats(s,net=network(s)) {
     out.active.set(b,1)
   }
   out.transit=dispatch(s,net.grid,out)
+  out.cash-=out.transit.surcharge
   for (const b of out.active.keys()) {
     const d=modules[b.type]
     const boosted=d.beside && net.near(b).some(n=>n.type===d.beside && out.active.has(n))

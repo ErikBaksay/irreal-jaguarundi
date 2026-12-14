@@ -38,6 +38,7 @@ export function dispatch(s,grid,out) {
   const adj=new Map(),served=new Set(),ports=new Set()
   const lines=(s.lines||[]).map(([from,to])=>{
     const a=grid.get(from),b=grid.get(to),line=plan(a,b)
+    line.passenger=line.freight=0
     if(out.active.has(a)&&out.active.has(b)) {
       out.demand+=line.power
       if(out.load+line.power<=out.power) {
@@ -45,26 +46,50 @@ export function dispatch(s,grid,out) {
         out.load+=line.power
         for(const [x,y] of [[a,b],[b,a]]) {
           if(!adj.has(x)) adj.set(x,[])
-          adj.get(x).push(y)
+          adj.get(x).push({stop:y,line})
         }
       }
     }
     return line
   })
-  const seen=new Set()
-  for(const root of adj.keys()) {
-    if(seen.has(root)) continue
-    const district=new Set([root]),types=new Set()
-    for(const b of district) {
-      seen.add(b)
-      types.add(b.type)
-      for(const stop of adj.get(b)) district.add(stop)
+  // Multi-source BFS finds the fewest transfers. Accumulate demand backwards
+  // so even a long chain only needs one pass per destination class.
+  function route(origins,targets,kind,beneficiaries=served) {
+    const queue=[],paths=new Map()
+    for(const b of adj.keys()) if(targets.includes(b.type)) {
+      paths.set(b,{load:0})
+      queue.push(b)
     }
-    for(const b of district) {
-      if(b.type==='dock'&&(types.has('forge')||types.has('mine')||types.has('garden'))) ports.add(b)
-      const partner=({habitat:'dock',tower:'dock',hotel:'dock',dock:'habitat',mine:'forge',forge:'mine',lab:'garden',garden:'lab'})[b.type]
-      if(types.has(partner)) served.add(b)
+    for(const b of queue) {
+      for(const {stop,line} of adj.get(b)) {
+        if(paths.has(stop)) continue
+        const load=origins.includes(stop.type)?stop.level:0
+        if(load) beneficiaries.add(stop)
+        paths.set(stop,{load,line,parent:paths.get(b)})
+        queue.push(stop)
+      }
+    }
+    for(let i=queue.length-1;i>=0;i--) {
+      const {load,line,parent}=paths.get(queue[i])
+      if(!line) continue
+      line[kind]+=load
+      parent.load+=load
     }
   }
-  return {lines,served,ports}
+  if(adj.size) {
+    route(['habitat','tower','hotel'],['dock'],'passenger')
+    route(['dock'],['habitat'],'passenger')
+    route(['mine'],['forge'],'freight')
+    route(['forge'],['mine'],'freight')
+    route(['garden'],['lab'],'freight')
+    route(['lab'],['garden'],'freight')
+    route(['dock'],['mine','forge','garden'],'freight',ports)
+  }
+  let surcharge=0
+  for(const line of lines) {
+    line.traffic=line.passenger+line.freight
+    line.excess=Math.max(0,line.traffic-6)
+    surcharge+=line.excess*40
+  }
+  return {lines,served,ports,surcharge}
 }

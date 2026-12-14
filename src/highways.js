@@ -5,7 +5,7 @@ const colors={freight:0xffae42,passenger:0x50edff,express:0xe697ff}
 const speed={freight:1.55,passenger:2.4,express:4.1}
 const up=new T.Vector3(0,1,0)
 
-function route({a,b,kind,online},low) {
+function route({a,b,kind,online,passenger,freight,traffic,excess},low) {
   const start=new T.Vector3(a.x*pitch,-1,a.z*pitch)
   const end=new T.Vector3(b.x*pitch,-1,b.z*pitch)
   const length=start.distanceTo(end)
@@ -18,7 +18,11 @@ function route({a,b,kind,online},low) {
   const curve=new T.QuadraticBezierCurve3(start,control,end)
   const distance=curve.getLength()
   const steps=Math.min(96,Math.ceil(distance/(low?4:2.5))*2)
-  return {curve,distance,steps,kind,online,color:online?colors[kind]:0x475465}
+  const trains=Math.min(Math.max(passenger&&freight?2:1,Math.ceil(traffic/2)),Math.floor(distance/3.6),low?3:5)
+  const service=Array.from({length:trains},(_,i)=>traffic===0?'express':
+    i*traffic<trains*passenger&&(!freight||i<trains-1)?'passenger':'freight')
+  const color=excess?0xff4933:colors[traffic?service[0]:kind]
+  return {curve,distance,steps,service,online,pace:6/(6+excess),color:online?color:0x475465}
 }
 
 export function createHighways(scene) {
@@ -84,7 +88,7 @@ export function createHighways(scene) {
       }
     }
     if(!active.length) return
-    cars=batch(light,active.length*18)
+    cars=batch(light,active.reduce((count,r)=>count+r.service.length*18,0))
     cars.frustumCulled=false
     cars.instanceMatrix.setUsage(T.DynamicDrawUsage)
     update(0)
@@ -93,9 +97,11 @@ export function createHighways(scene) {
   function update(time) {
     if(!active.length) return
     cars.count=0
-    for(const {curve,distance,kind,color} of active) {
-      for(const s of [-1,1]) {
-        const phase=time*speed[kind]/distance+(s===1?.26:.64)
+    for(const {curve,distance,service,pace} of active) {
+      const velocity=speed[service.includes('freight')?'freight':service[0]]*pace
+      for(let j=0;j<service.length;j++) for(const s of [-1,1]) {
+        const kind=service[j],color=colors[kind]
+        const phase=time*velocity/distance+(s===1?.26:.64)+j/service.length
         for(let i=0;i<3;i++) {
           const u=(phase+1-i*.84/distance)%1
           frame(curve,s===1?u:1-u)
