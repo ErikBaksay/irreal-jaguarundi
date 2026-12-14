@@ -115,6 +115,7 @@ function hud(controls=true) {
   const warn=(a,t)=>button(a,icon(TriangleAlert)+t)
   $('alerts').innerHTML=(n.power<n.demand?warn('station','Power deficit'):'')+
     (!s.sandbox&&n.food<0&&s.food<-n.food?warn('trade','Food running low'):'')+
+    (s.freight?button('freight',icon(ArrowLeftRight)+' Freight '+s.freight.sent+'/'+sim.currentFreight(s).loads+' · '+sim.currentFreight(s).remaining+' cy'):'')+
     (n.efficiency<.999?warn('station','Foundry needs ore'):'')
   const date=`${icon(Clock3)} Cycle ${String(1+Math.floor(s.time/60)).padStart(3,'0')}<small>${String(s.time%60).padStart(2,'0')}s</small>`
   if(!controls) {
@@ -272,8 +273,23 @@ function overview() {
     (n.efficiency<1?'<p class="neg">Add extractors or import ore to supply your foundries.</p>':'')+
     '<div class="actions">'+button('trade','Trade','soft')+button('tech','Technology','soft')+button('help','Guide','soft')+'</div>')
 }
+function freight() {
+  const capacity=n.docks+n.transit.ports.size
+  const offers=s.freight?[sim.currentFreight(s)]:[0,1,2].map(i=>sim.freightOffer(s,i))
+  modal('Freight contracts','<p>Each cycle, powered ports load contracts before auto trades. You can ship up to '+capacity+' loads per cycle. Each load pays immediately. Finish within three cycles for science.</p>'+
+    (s.freight?'':'<div class="eyebrow">New offers every cycle</div>')+
+    offers.map(({name,cargo,loads,pay,science,remaining},i)=>
+      line(name,(s.freight?s.freight.sent+'/':'')+loads+' loads · '+(remaining??3)+' cy')+
+      line(Object.entries(cargo).map(([k,v])=>value(k,v+' '+resources[k][1])).join(' + '),value('cash',num(pay)+' / load'))+
+      line('Completion bonus',value('science',science))+
+      (s.freight?'':button('accept:'+i,loads>capacity*3?'Accept · expand capacity to finish':'Accept contract','primary'))
+    ).join('')+
+    '<p>'+['food','ore','alloy'].map(k=>value(k,num(s[k])+' '+resources[k][1])).join(' · ')+'</p>'+
+    button('trade','Back to exchange','rowBtn'))
+}
 function trade() {
   modal('Spaceport exchange',(n.docks?'<p>Trade instantly at any powered spaceport.</p>':'<p class="neg">A powered spaceport is required to trade.</p>')+
+    button('freight',s.freight?'Track freight':'Freight contracts','primary')+
     sim.trades.map(({from,to,amount,gain},i)=>button('swap:'+i,value(from,amount+' '+resources[from][1])+icon(ArrowRight)+value(to,gain+' '+resources[to][1]),'rowBtn')).join('')+
     '<div class="eyebrow">In storage</div>'+line(value('cash',num(s.cash)),value('alloy',num(s.alloy)))+line(value('food',num(s.food)),value('ore',num(s.ore)))+'<p id="feedback">Select a spaceport on the station to automate a trade.</p>')
 }
@@ -338,6 +354,12 @@ function act(action) {
   if(a==='settings') settings()
   if(a==='missions') objective()
   if(a==='trade') trade()
+  if(a==='freight') freight()
+  if(a==='accept') {
+    const err=sim.acceptFreight(s,Number(t))
+    dialog.close()
+    finish(err||'Freight contract accepted')
+  }
   if(a==='pin') {pinned=!pinned;hint()}
   if(a==='routes') routes()
   if(a==='route') {
@@ -570,7 +592,9 @@ function loop(now) {
   if(fraction>=1) {
     while(fraction>=1) {
       fraction--
+      const order=s.freight,completed=s.deliveries
       sim.tick(s,net)
+      if(order&&!s.freight) notice(completed!==s.deliveries?'Contract complete · Science awarded':'Contract expired')
       if(s.time%10===0) save()
     }
     n=sim.stats(s,net)

@@ -70,16 +70,55 @@ export function stats(s,net=network(s)) {
   out.alloy+=out.product*out.efficiency
   return out
 }
+const buyers=[
+  ['Vesper colony','food',24,'alloy',6,360],
+  ['Caldera yards','ore',30,'alloy',12,590],
+  ['Lyra expedition','food',16,'ore',25,280],
+]
+export function freightOffer(s,i,cycle=Math.floor(s.time/60)) {
+  const [name,a,x,b,y,rate]=buyers[(cycle+i)%buyers.length]
+  const loads=[3,5,8][i]+Math.floor((s.deliveries||0)/5)*i
+  const digits=cycle%5
+  const cargo={[a]:x+digits*2,[b]:y+4-digits}
+  return {name,cargo,loads,pay:rate+80*i,science:loads*(3+i*2)}
+}
+export function acceptFreight(s,i) {
+  if(s.freight||![0,1,2].includes(i)) return 'Unavailable contract'
+  if(!stats(s).docks) return 'Power a spaceport first'
+  s.freight={i,start:Math.floor(s.time/60),sent:0}
+}
+export function currentFreight(s) {
+  const f=s.freight
+  return {...freightOffer(s,f.i,f.start),remaining:f.start+3-Math.floor(s.time/60)}
+}
+function shipFreight(s,order) {
+  const cargo=Object.entries(order.cargo)
+  if(cargo.some(([k,v])=>s[k]<v)) return false
+  for(const [k,v] of cargo) s[k]-=v
+  s.cash+=order.pay
+  s.traded++
+  if(++s.freight.sent===order.loads) {
+    s.science+=order.science
+    s.deliveries=(s.deliveries||0)+1
+    delete s.freight
+  }
+  return true
+}
 export function tick(s,net) {
   const n=stats(s,net)
   s.time++
   for(const k of ['food','cash','alloy','ore','science']) s[k]=Math.max(0,s[k]+n[k]/60)
   if(s.time%60===0) {
+    const order=s.freight&&currentFreight(s)
     for(const b of n.active.keys()) {
-      if(b.type!=='dock'||b.route===undefined) continue
+      if(b.type!=='dock') continue
       const shipments=b.level+Number(n.transit.ports.has(b))
-      for(let i=0;i<shipments;i++) if(exchange(s,b.route)) break
+      for(let i=0;i<shipments;i++) {
+        if(s.freight&&shipFreight(s,order)) continue
+        if(b.route===undefined||exchange(s,b.route)) break
+      }
     }
+    if(order?.remaining===0) delete s.freight
   }
   if(s.time%5===0 && !s.sandbox) {
     if (s.crew>n.beds || (s.food<0.001 && n.food<0)) s.crew=Math.max(8,s.crew-2)
@@ -211,6 +250,13 @@ export function loadSave(raw) {
     if(!Number.isFinite(s[k])||s[k]<0||s[k]>Number.MAX_SAFE_INTEGER) throw Error('Invalid stock')
   }
   for(const k of ['time','crew','stage','traded']) if(!Number.isInteger(s[k])) throw Error('Invalid count')
+  if(s.deliveries!==undefined&&(!Number.isSafeInteger(s.deliveries)||s.deliveries<0||s.deliveries>s.traded))
+    throw Error('Invalid deliveries')
+  if(s.freight!==undefined) {
+    const f=s.freight,cycle=Math.floor(s.time/60)
+    if(![0,1,2].includes(f?.i)||!Number.isSafeInteger(f.start)||f.start<0||f.start>cycle||cycle-f.start>=3||
+      !Number.isSafeInteger(f.sent)||f.sent<0||f.sent>=currentFreight(s).loads) throw Error('Invalid freight')
+  }
   s.blocks.forEach((b,i)=>{
     if((i?!types.includes(b.type):b.off)||![1,2,3].includes(b.level)||![0,1,2,3].includes(b.rot)||
       (b.paint!==undefined&&(typeof b.paint!=='string'||!/^#[0-9a-f]{6}$/i.test(b.paint)))||
