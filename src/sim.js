@@ -1,4 +1,4 @@
-import {plan,lineError,dispatch,validateLines} from './transit.js'
+import {dispatch,validateTransit} from './transit.js'
 // Production rates are per cycle (one minute at normal speed).
 export const modules = {
   core: {name:'Command', power:20, beds:8, alloy:12, food:12, cash:120, info:'Station command and emergency fabrication. Supplies power, income and basic materials.'},
@@ -9,7 +9,7 @@ export const modules = {
   forge: {name:'Foundry', cost:900, metal:50, power:-14, input:30, alloy:24, info:'Converts 30 ore into 24 alloy per cycle. Link to an extractor to boost throughput.', beside:'mine'},
   lab: {name:'Research', cost:1100, metal:60, power:-12, science:30, info:'Produces 30 science per cycle. Link to a biosphere for better research.', beside:'garden'},
   dock: {name:'Spaceport', cost:850, metal:50, power:-8, cash:200, info:'Opens trade, brings settlers and earns 200 credits per cycle. Link to a habitat for more income.', beside:'habitat'},
-  link: {name:'Junction', cost:90, metal:5, power:0, info:'A low-cost transport hub that extends the station in four directions.'},
+  link: {name:'Highway', cost:90, metal:5, power:0, info:'Build adjoining tiles along homes and workplaces. Roads join automatically. Upgrade to carry more commuters.'},
   reactor: {name:'Fusion', cost:1800, metal:100, power:90, tech:45, info:'A compact fusion plant providing 90 MW of continuous power.'},
   tower: {name:'Arcology', cost:2200, metal:120, power:-24, beds:64, tech:80, beside:'garden', info:'A vertical city for 64 residents. Link to a biosphere for additional homes.'},
   hotel: {name:'Resort', cost:3200, metal:160, power:-30, cash:1400, tech:125, beside:'dock', info:'Luxury orbital suites earn 1,400 credits per cycle. Link to a spaceport for a tourism bonus.'},
@@ -54,13 +54,12 @@ export function stats(s,net=network(s)) {
     out.load+=load
     out.active.set(b,1)
   }
-  out.transit=dispatch(s,net.grid,out)
-  out.cash-=out.transit.surcharge
+  out.transit=dispatch(s,net,out.active)
   for (const b of out.active.keys()) {
     const d=modules[b.type]
     const boosted=d.beside && net.near(b).some(n=>n.type===d.beside && out.active.has(n))
     if(boosted) out.linked++
-    const f=b.level*(1+(boosted?.25:0)+(out.transit.served.has(b)?.5:0))
+    const f=b.level*(1+(boosted?.25:0)+(out.transit.access.has(b)?.15:0))+(out.transit.jobs.get(b)||0)/16
     out.active.set(b,f)
     out.count[b.type]=(out.count[b.type]||0)+1
     if(b.type==='dock') out.docks+=b.level
@@ -144,21 +143,6 @@ function pay(s,cost,factor=1) {
   s.cash-=cost.cash*factor
   s.alloy-=cost.alloy*factor
 }
-export function highway(s,a,b) {
-  if(!s.blocks.includes(a)||!s.blocks.includes(b)) return 'Missing endpoint'
-  const cost=plan(a,b),error=lineError(s,a,b)||afford(s,cost)
-  if(error) return error
-  pay(s,cost)
-  s.lines??=[]
-  s.lines.push([key(a.x,a.z),key(b.x,b.z)])
-}
-export function removeLine(s,i) {
-  const pair=s.lines?.[i]
-  if(!pair) return
-  const {grid}=network(s)
-  pay(s,plan(...pair.map(k=>grid.get(k))),-.5)
-  s.lines.splice(i,1)
-}
 export function build(s,type,x,z,rot) {
   if (!types.includes(type)||locked(s,type)) return 'Research required'
   if (!network(s).sites.has(key(x,z))) return 'Choose a free connection'
@@ -186,10 +170,9 @@ export function blueprint(s,center,radius) {
     return {...b,x:b.x-anchor.x,z:b.z-anchor.z}
   })
   const lines=[]
-  for(const [a,b] of s.lines||[]) if(index.has(a)&&index.has(b)) {
+  for(const [a,b] of s.services||[]) if(index.has(a)&&index.has(b)) {
     const pair=[index.get(a),index.get(b)]
     lines.push(pair)
-    add(plan(blocks[pair[0]],blocks[pair[1]]))
   }
   return {blocks,lines,cost}
 }
@@ -215,12 +198,12 @@ export function placeDistrict(s,template,x,z,rot) {
   pay(s,template.cost)
   s.blocks.push(...blocks)
   for(const pair of template.lines) {
-    s.lines??=[]
-    s.lines.push(pair.map(i=>key(blocks[i].x,blocks[i].z)))
+    s.services??=[]
+    s.services.push(pair.map(i=>key(blocks[i].x,blocks[i].z)))
   }
 }
 export function upgrade(s,b) {
-  if(b.level>=3||['link','core'].includes(b.type)) return 'Maximum level'
+  if(b.level>=3||b.type==='core') return 'Maximum level'
   const cost=price(b.type,b.level), error=afford(s,cost)
   if(error) return error
   pay(s,cost)
@@ -236,7 +219,7 @@ function connected(s) {
   return seen.size===s.blocks.length
 }
 export function recycle(s,b) {
-  if(s.lines?.some(pair=>pair.includes(key(b.x,b.z)))) return 'Remove attached highways first'
+  if(s.services?.some(pair=>pair.includes(key(b.x,b.z)))) return 'Remove attached bus lines first'
   if(b.type==='core') return 'Command must remain in place'
   const blocks=s.blocks.filter(n=>n!==b)
   if(!connected({blocks})) return 'Build another route before removing this link'
@@ -321,6 +304,6 @@ export function loadSave(raw) {
       throw Error('Invalid module')
   })
   if(network(s).grid.size!==s.blocks.length||!connected(s)) throw Error('Invalid layout')
-  validateLines(s,network(s).grid)
+  validateTransit(s,network(s).grid)
   return s
 }

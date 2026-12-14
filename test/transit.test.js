@@ -1,59 +1,61 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene} from 'three'
-import {start,stats,highway} from '../src/sim.js'
+import {block,start,stats,network,loadSave,recycle,upgrade} from '../src/sim.js'
+import {addService} from '../src/transit.js'
 import {createHighways} from '../src/highways.js'
+import {meridian} from '../src/meridian.js'
 
-test('mixed traffic reroutes when a shortcut opens or loses power',()=>{
+test('roads serve workplaces, share capacity and restore service after reconnection',()=>{
   const s=start(true)
-  const [hub,home,solar,farm,port]=s.blocks
-  home.level=port.level=solar.level=3
-  for(const stop of [home,farm,port]) assert.equal(highway(s,hub,stop),undefined)
-  const before=stats(s)
-  const trunk=before.transit.lines[2]
-  assert.equal(trunk.passenger,6)
-  assert.equal(trunk.freight,3)
-  assert.equal(before.transit.surcharge,120)
-  assert.equal(highway(s,home,port),undefined)
-  const after=stats(s)
-  assert.deepEqual(after.transit.lines.map(l=>l.traffic),[0,3,3,6])
-  assert.equal(after.cash-before.cash,120)
-  s.blocks[5].off=true
-  farm.level=3
-  home.level=2
-  // Leave enough power for the three hub links but not the shortcut.
-  solar.level=2
-  const outage=stats(s)
-  assert.equal(outage.transit.lines[3].traffic,0)
-  assert.equal(outage.transit.surcharge,80)
-  const scene=new Scene(),roads=createHighways(scene)
-  for(const low of [false,true]) {
-    roads.rebuild(before.transit.lines,low)
-    roads.update(37)
-    const cars=scene.children.at(-1)
-    assert.ok(cars.count>3*18)
-    assert.equal(cars.count,cars.instanceMatrix.count)
-    assert.ok(cars.instanceMatrix.array.every(Number.isFinite))
-  }
-  roads.rebuild([],false)
-  assert.equal(scene.children.length,0)
+  const [,home,,,dock]=s.blocks
+  const road=block('link',1,1),mine=block('mine',2,1)
+  assert.match(addService(s,network(s),home,dock),/Connect/)
+  s.blocks.push(road,mine)
+  const net=network(s)
+  assert.ok(stats(s).transit.ports.has(dock))
+  assert.equal(addService(s,net,home,dock),undefined)
+  assert.equal(addService(s,net,home,mine),undefined)
+  assert.match(addService(s,net,home,dock),/already/)
+  assert.match(recycle(s,home),/bus/)
+  const n=stats(s)
+  assert.deepEqual(n.transit.lines.map(l=>l.riders),[8,4])
+  assert.equal(n.active.get(dock),1.65)
+  assert.equal(n.active.get(mine),1.4)
+  assert.equal(upgrade(s,road),undefined)
+  assert.equal(stats(s).transit.riders,16)
+  road.off=true
+  assert.equal(stats(s).transit.riders,0)
+  assert.equal(stats(s).active.get(mine),1)
+  road.off=false
+  s.crew=5
+  assert.deepEqual(stats(s).transit.lines.map(l=>l.riders),[5,0])
+  s.services.reverse()
+  assert.equal(stats(s).transit.jobs.get(mine),5)
+  assert.deepEqual(loadSave(JSON.stringify(s)),s)
+  s.services.push(['1,1','1,0'])
+  assert.throws(()=>loadSave(JSON.stringify(s)),/bus line/)
 })
 
-test('highway preview matches construction without changing the saved city',()=>{
-  const s=start(),before=structuredClone(s)
-  const forecast=stats({...s,lines:[['0,1','1,0']]})
+test('Meridian buses reroute around closures and all vehicle transforms stay finite',()=>{
+  const city=meridian()
+  const t=stats(city).transit
+  assert.equal(t.riders,24)
+  const route=t.lines[0]
+  assert.equal(route.path.length,3)
+  route.path[1].off=true
+  assert.equal(stats(city).transit.lines[0].path.length,7)
   const scene=new Scene(),roads=createHighways(scene)
-  roads.preview(forecast.transit.lines[0])
-  roads.update(1)
-  const path=scene.children[0].geometry.parameters.path
-  assert.deepEqual(path.getPoint(0).toArray(),[0,-1,7.6])
-  assert.deepEqual(path.getPoint(1).toArray(),[7.6,-1,0])
-  assert.deepEqual(s,before)
-  roads.preview(null)
+  for(const low of [false,true]) {
+    roads.rebuild(t,low)
+    assert.equal(scene.children.length,3)
+    for(const time of [0,1,7,23,101]) {
+      roads.update(time)
+      for(const mesh of scene.children) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite))
+    }
+    roads.update(105,[])
+    assert.equal(scene.children.at(-1).count,0)
+  }
+  roads.rebuild({roads:[],lines:[]},false)
   assert.equal(scene.children.length,0)
-  assert.equal(highway(s,s.blocks[1],s.blocks[4]),undefined)
-  const actual=stats(s)
-  assert.equal(actual.beds,forecast.beds)
-  assert.equal(actual.cash,forecast.cash)
-  assert.deepEqual(actual.transit.lines,forecast.transit.lines)
 })

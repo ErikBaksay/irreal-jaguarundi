@@ -506,6 +506,92 @@ export function model(type,low=false,level=1,style=0) {
       box(steel,x,-.34,0,.18,.915,1.18)
     }
   }
+  function highway() {
+    // The mask follows grid order (+X, +Z, -X, -Z). Each arm ends exactly
+    // halfway to its neighbor, including the painted shoulders and rails.
+    const edge=pitch/4,asphalt=0x202935,accent=[warm,ice,0x94ffce][extra]
+    const straight=style===5||style===10
+    base(1.84)
+    box(steel,0,-.17,0,edge*2,.53,edge*2)
+    box(asphalt,0,.15,0,edge*2,.1,edge*2)
+    for(let i=0;i<4;i++) {
+      const a=(1-i)*pi/2,s=Math.sin(a),t=Math.cos(a)
+      const part=(c,x,y,z,w,h,d,k=0)=>box(c,x*t+z*s,y,z*t-x*s,w,h,d,a,0,k)
+      if(!(style&(1<<i))) {
+        // Keep the central pedestrian entrance open to the corridor.
+        part(pearl,0,.101,2.14,1.12,.18,.48)
+        for(const sign of [-1,1]) {
+          part(pearl,sign*1.225,.285,1.8,1.31,.19,.16)
+          part(accent,sign*1.225,.39,1.8,1.18,.03,.046,1)
+          if(extra) {
+            part(steel,sign*1.24,.05,2.13,1.25,.25,.52)
+            part(glass,sign*1.24,.38,2.15,1.13,.45,.36,3)
+            part(white,sign*1.24,.64,2.15,1.22,.1,.54)
+            if(extra===2) part(accent,sign*1.24,.7,2.15,1,.04,.16,1)
+          }
+        }
+        continue
+      }
+      const middle=edge*1.5
+      part(steel,0,-.17,middle,edge*2,.53,edge)
+      part(asphalt,0,.15,middle,edge*2,.1,edge)
+      for(const sign of [-1,1]) {
+        part(pearl,sign*1.79,.265,middle,.22,.23,edge)
+        part(accent,sign*1.79,.39,middle,.06,.025,edge,1)
+        part(white,sign*1.48,.207,middle,.052,.014,edge)
+        if(extra) {
+          part(silver,sign*1.78,-.31,middle,.28,.34,edge)
+          part(accent,sign*1.88,-.08,middle,.065,.09,edge,1)
+          part(accent,sign*1.39,.208,middle,.038,.016,edge,1)
+        }
+        if(!low) for(let j=0;j<3;j++)
+          part(steel,sign*1.79,.3,edge+(j+.5)*edge/3,.225,.26,.115)
+      }
+      for(let j=straight?-2:0;j<2;j++)
+        part(warm,0,.208,edge+(j+.5)*edge/2,.055,.016,.54)
+      if(!straight) part(white,-.74,.207,2.06,1.15,.014,.078)
+      if(extra===2) {
+        for(const sign of [-1,1]) {
+          part(silver,sign*1.79,1.03,2.52,.115,1.52,.16)
+          part(glass,sign*.77,1.87,2.52,1.29,.21,.23)
+          part(accent,sign*.77,1.87,2.52,.95,.08,.24,1)
+        }
+        part(pearl,0,1.99,2.52,3.8,.09,.29)
+      }
+    }
+    if(!style) {
+      ring(silver,1.18,.21,.05,.016)
+      ring(accent,.91,.21,.08,.016,1)
+    }
+  }
+  function vehicle(kind) {
+    const truck=kind==='truck',van=kind==='van'
+    const length=truck?1.58:van?1.43:1.16,w=truck?.586:van?.56:.51
+    const end=length/2,paint=truck?orange:van?ice:white
+    rounded(black,0,.135,0,length,.14,w,.05)
+    rounded(paint,0,.206,0,length-.018,.155,w,.062)
+    if(truck) {
+      rounded(glass,.48,.352,0,.49,.204,.54,.07)
+      rounded(pearl,.46,.467,0,.46,.068,.56,.028)
+      rounded(steel,-.283,.385,0,.947,.343,.575,.038)
+      for(let j=0;j<5;j++) box(gold,-.681+j*.2,.383,0,.04,.36,.594)
+    } else {
+      rounded(glass,-.055,van?.365:.315,0,van?1.24:.716,van?.24:.163,w-.048,.074)
+      rounded(pearl,-.093,van?.484:.387,0,van?1.1:.51,.06,w-.084,.026)
+      if(van) for(const x of [-.38,-.04,.3]) box(steel,x,.378,0,.038,.203,w-.034)
+    }
+    box(ice,end-.005,.202,0,.019,.032,w*.8,0,0,1)
+    box(0xff3022,-end+.005,.206,0,.019,.039,w*.82,0,0,1)
+    const tire=new T.CylinderGeometry(.098,.098,.061,low?6:12)
+    const hub=new T.CylinderGeometry(.059,.059,.064,low?6:10)
+    for(const sign of [-1,1]) {
+      box(steel,0,.135,sign*w/2,length*.64,.034,.014)
+      for(const x of truck?[-.59,-.378,.56]:[-end+.212,end-.212]) {
+        mesh.add(tire,black,x,.128,sign*(w/2-.022),1,1,1,0,pi/2)
+        if(!low) mesh.add(hub,silver,x,.128,sign*(w/2-.022),1,1,1,0,pi/2)
+      }
+    }
+  }
   function collector() {
     for(const s of [-1,1]) {
       beam(silver,[0,.4,0],[0,.91,s*3.13],.094)
@@ -521,11 +607,11 @@ export function model(type,low=false,level=1,style=0) {
     }
   }
   const shapes={core:hub,halo,habitat,solar,garden,mine:()=>factory(true),forge:()=>factory(false),lab,dock,ship,bridge,
-    tower:()=>habitat(true),link:()=>{base(1.15);deck(.9,.26,.49);disk(white,.78,.64,.31,.41)},
+    tower:()=>habitat(true),link:highway,
     hotel:()=>{habitat();ring(gold,2.59,1.75,.36,.21);ring(warm,2.59,1.74,.38,.045,1)
       radial(6,(a,s,t)=>beam(pearl,[s*1.4,1,t*1.4],[s*2.57,1.76,t*2.57],.065))},
     reactor:()=>gateway(true),beacon:()=>gateway(false),
-    cart:()=>{rounded(white,0,.17,0,.71,.27,.32,.08);box(glass,.16,.26,0,.21,.12,.3);box(ice,-.36,.16,0,.03,.094,.27,0,0,1)},
+    cart:()=>vehicle('cart'),van:()=>vehicle('van'),truck:()=>vehicle('truck'),
   }
   shapes[type]()
   if(type==='solar'&&extra) collector()

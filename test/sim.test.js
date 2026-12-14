@@ -153,24 +153,14 @@ test('auto trades settle once per powered port level without overdrawing stock',
   assert.throws(() => loadSave(JSON.stringify(station)), /Invalid module/)
 })
 
-test('powered highways transfer services and survive saving', async () => {
-  const { highway, removeLine } = await import('../src/sim.js')
+test('old highway spans refund construction once and preserve the city',()=>{
   const s=start()
-  const [core,home,,garden,port]=s.blocks
-  assert.equal(highway(s,home,core),undefined)
-  assert.equal(highway(s,core,port),undefined)
-  assert.equal(stats(s).beds,32)
-  assert.match(highway(s,port,core),/Already/)
-  assert.match(recycle(s,home),/highways/)
-  assert.equal(highway(s,garden,core),undefined)
-  assert.ok(stats(s).transit.ports.has(port))
-  assert.deepEqual(loadSave(JSON.stringify(s)),s)
-  s.blocks.filter(b=>b.type==='solar').forEach(b=>b.off=true)
-  assert.deepEqual(stats(s).transit.lines.map(l=>!!l.online),[true,false,true])
-  assert.equal(stats(s).beds,24)
-  removeLine(s,1)
-  s.blocks.forEach(b=>b.off=false)
-  assert.equal(stats(s).beds,24)
+  s.lines=[['0,1','1,0']]
+  const city=loadSave(JSON.stringify(s))
+  assert.equal(city.cash,s.cash+330)
+  assert.equal(city.alloy,s.alloy+20)
+  assert.deepEqual(city.blocks,s.blocks)
+  assert.deepEqual(loadSave(JSON.stringify(city)),city)
   s.lines.push(['0,0','99,99'])
   assert.throws(()=>loadSave(JSON.stringify(s)),/highway/)
 })

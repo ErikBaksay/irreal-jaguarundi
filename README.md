@@ -16,6 +16,8 @@ Run `npm test` for the economy and progression tests. Use `npm run build` and `n
 ## Controls
 
 - Choose a design and select a **+**. Use the pin for repeated placement. Swipe the tray on small screens.
+- Choose **Highway** (8) and place neighboring tiles alongside housing and workplaces. Intersections form automatically. On a new station a tile at (1, 1) serves both the starting habitat and spaceport.
+- Select a habitat or arcology, then **Start bus line** and choose a workplace. Open **Transport network** to prioritize services and find crowded tiles. Each road level adds 12 seats. A fully staffed workplace gains 50% output in addition to the 15% road access bonus.
 - Select a module to inspect, rotate, prioritize, upgrade, disable or recycle it. Select a spaceport to set an automatic trade.
 - Drag to pan, right-drag to orbit and scroll to zoom. On touchscreens use two fingers to twist, tilt or pinch.
 - Use WASD to pan, Q/E to orbit, F to frame, R to rotate, Space to pause, Esc to cancel and H for photo mode.

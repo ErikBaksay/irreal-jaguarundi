@@ -5,14 +5,14 @@ import {block,start} from './sim.js'
 export function meridian() {
   const layouts=[
     '..S.S..',
-    '.SRMFRS',
-    '.DTGTG.',
-    'SLHCHLS',
-    '.GTRTD.',
-    'SRBGHGS',
+    '.STMFRS',
+    '.D===G.',
+    'SL=C=LS',
+    '.G===D.',
+    'SRBGTGS',
     '..S.D..',
   ]
-  const legend={S:'solar',R:'reactor',M:'mine',F:'forge',D:'dock',T:'tower',
+  const legend={'=':'link',S:'solar',R:'reactor',M:'mine',F:'forge',D:'dock',T:'tower',
     L:'lab',G:'garden',H:'hotel',B:'beacon'}
   const city=start(true)
   city.blocks=[block('core',0,0)]
@@ -20,8 +20,9 @@ export function meridian() {
     if(!legend[letter]) return
     const b=block(legend[letter],x-3,z-3,letter==='S'?Number(x>3):0)
     if(letter==='R') b.level=3
+    if(letter==='=') b.level=2
     city.blocks.push(b)
   }))
-  city.lines=[['-2,-1','-3,0'],['-3,0','-2,2'],['-2,2','1,3'],['1,3','3,2'],['3,2','2,1'],['2,1','3,-2'],['3,-2','0,-2']]
+  city.services=[['-1,-2','2,-1'],['1,2','-2,1'],['-1,-2','2,1']]
   return city
 }

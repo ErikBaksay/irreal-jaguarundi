@@ -1,137 +1,210 @@
 import * as T from 'three'
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {pitch} from './models.js'
 
-const colors={freight:0xffae42,passenger:0x50edff,express:0xe697ff}
-const speed={freight:1.55,passenger:2.4,express:4.1}
-const up=new T.Vector3(0,1,0)
+const lane=.74, paint=0xffffff, glass=0x10253c, tire=0x0b111c, trim=0x90a7bf
+const colors=[0xf1f6ff,0xd13634,0x3277ea,0xebb144,0x98a6bb,0x26c4af,0xe9f0f8]
+const V=T.Vector3
 
-function alignment(a,b) {
-  const start=new T.Vector3(a.x*pitch,-1,a.z*pitch)
-  const end=new T.Vector3(b.x*pitch,-1,b.z*pitch)
-  const length=start.distanceTo(end)
-  const normal=end.clone().sub(start).cross(up).normalize()
-  const control=start.clone().lerp(end,.5)
-  // Prefer the outside of the station, independent of travel direction.
-  if(control.dot(normal)<0) normal.negate()
-  control.addScaledVector(normal,2*Math.min(12,2+length*.22))
-  control.y-=2*Math.min(4.5,1.15+length*.055)
-  return new T.QuadraticBezierCurve3(start,control,end)
+// Keep the glass, wheels and illuminated trim independent of fleet colors.
+function vehicleMaterial() {
+  const mat=new T.MeshPhongMaterial({vertexColors:true,shininess:85,specular:0x7087aa})
+  mat.onBeforeCompile=shader=>{
+    shader.vertexShader='attribute float panel; varying float lit;\n'+shader.vertexShader.replace(
+      '#include <color_vertex>',`#include <color_vertex>
+      if(panel>0.5) vColor.rgb=color.rgb;
+      lit=step(1.5,panel);`)
+    shader.fragmentShader='varying float lit;\n'+shader.fragmentShader.replace(
+      '#include <color_fragment>',`#include <color_fragment>
+      totalEmissiveRadiance+=diffuseColor.rgb*(lit*2.8+.06);`)
+  }
+  return mat
 }
 
-function route({a,b,kind,online,passenger,freight,traffic,excess},low) {
-  const curve=alignment(a,b)
-  const distance=curve.getLength()
-  const steps=Math.min(96,Math.ceil(distance/(low?4:2.5))*2)
-  const trains=Math.min(Math.max(passenger&&freight?2:1,Math.ceil(traffic/2)),Math.floor(distance/3.6),low?3:5)
-  const service=Array.from({length:trains},(_,i)=>traffic===0?'express':
-    i*traffic<trains*passenger&&(!freight||i<trains-1)?'passenger':'freight')
-  const color=excess?0xff4933:colors[traffic?service[0]:kind]
-  return {curve,distance,steps,service,online,pace:6/(6+excess),color:online?color:0x475465}
+function vehicleGeometry(kind,low) {
+  const bus=kind==='bus',truck=kind==='truck',car=!truck&&!bus
+  const length=bus?2.36:truck?1.98:1.22,w=bus?.68:truck?.64:.56
+  const pos=[],norm=[],index=[],rgb=[],panel=[],color=new T.Color()
+  function part(g,c,lit=false) {
+    const start=pos.length/3,attrs=g.attributes
+    pos.push(...attrs.position.array)
+    norm.push(...attrs.normal.array)
+    color.setHex(c)
+    for(let i=0;i<attrs.position.count;i++) {
+      rgb.push(color.r,color.g,color.b)
+      panel.push(lit?2:c===paint?0:1)
+    }
+    if(g.index) for(const i of g.index.array) index.push(start+i)
+    else for(let i=0;i<attrs.position.count;i++) index.push(start+i)
+  }
+  function box(c,x,y,z,l,h,d,r=0,lit=false) {
+    const g=r&&!low?new RoundedBoxGeometry(l,h,d,1,r):new T.BoxGeometry(l,h,d)
+    part(g.translate(x,y,z),c,lit)
+  }
+  box(tire,0,.098,0,length*.96,.094,w*.95)
+  box(paint,0,.204,0,length,.2,w,.066)
+  if(car) {
+    box(glass,-.055,.33,0,.74,.19,w-.06,.09)
+    box(paint,-.095,.416,0,.39,.042,w-.14,.02)
+    box(tire,length/2,.165,0,.01,.054,w*.55)
+  } else if(bus) {
+    box(glass,0,.424,0,length-.023,.31,w-.024,.08)
+    box(paint,0,.594,0,length-.034,.085,w,.04)
+    box(trim,-.31,.655,0,.64,.06,.42)
+    box(0xffbf55,length/2,.526,0,.013,.046,.33,0,true)
+    for(const s of [-1,1]) for(let i=-2;i<=2;i++)
+      box(trim,i*.412,.43,s*w/2,.024,.285,.022)
+  } else {
+    box(glass,.675,.408,0,.578,.264,w-.034,.062)
+    box(paint,.66,.54,0,.58,.066,w,.033)
+    box(0xc5d2dd,-.32,.497,0,1.30,.48,w,.045)
+    for(const s of [-1,1]) {
+      box(paint,-.32,.48,s*w/2,1.24,.148,.017)
+      if(!low) for(let j=0;j<7;j++) box(trim,-.84+j*.17,.49,s*w/2,.026,.394,.021)
+    }
+  }
+  for(const s of [-1,1]) {
+    box(0xc7f6ff,length/2,.236,s*w*.326,.026,.045,w*.22,0,true)
+    box(0xff2318,-length/2,.232,s*w*.295,.026,.048,w*.31,0,true)
+    for(const x of (truck?[-.71,-.405,.68]:[-length*.31,length*.31])) {
+      const r=car?.098:.124
+      part(new T.CylinderGeometry(r,r,.073,low?6:12).rotateX(Math.PI/2).translate(x,r,s*(w/2-.021)),tire)
+      if(!low) part(new T.CylinderGeometry(r*.58,r*.58,.017,10).rotateX(Math.PI/2).translate(x,r,s*(w/2+.019)),trim)
+    }
+  }
+  const g=new T.BufferGeometry()
+  for(const [name,data,size] of [['position',pos,3],['normal',norm,3],['color',rgb,3],['panel',panel,1]])
+    g.setAttribute(name,new T.Float32BufferAttribute(data,size))
+  g.setIndex(index)
+  return g
+}
+
+// Pair incoming lanes with outgoing lanes to cover every directed road once.
+// Straight through at crossings, clockwise at T junctions, U-turn at dead ends.
+function circuits(roads) {
+  const grid=new Map(roads.map(b=>[b.x+','+b.z,b]))
+  const next=new Map()
+  for(const b of roads) {
+    const near=[[1,0],[0,1],[-1,0],[0,-1]].map(([x,z])=>grid.get((b.x+x)+','+(b.z+z))).filter(Boolean)
+    const turns=new Map()
+    near.forEach((a,i)=>turns.set(a,near[(i+(near.length===4?2:1))%near.length]))
+    next.set(b,turns)
+  }
+  const paths=[]
+  for(const [b,turns] of next) while(turns.size) {
+    let a=turns.keys().next().value,current=b
+    const path=[]
+    while(next.get(current).has(a)) {
+      const exits=next.get(current),to=exits.get(a)
+      exits.delete(a)
+      path.push(current)
+      a=current
+      current=to
+    }
+    paths.push(path)
+  }
+  return paths
+}
+
+// Precompute lane curves at rebuild time. Animation only interpolates samples.
+function track(path) {
+  const points=[],p=path.map(b=>new V(b.x*pitch,.20,b.z*pitch))
+  const right=v=>new V(-v.z,0,v.x)
+  for(let i=0;i<p.length;i++) {
+    const center=p[i]
+    const incoming=center.clone().sub(p[(i+p.length-1)%p.length]).normalize()
+    const outgoing=p[(i+1)%p.length].clone().sub(center).normalize()
+    const offset=right(incoming)
+    if(incoming.dot(outgoing)<0) {
+      for(let j=0;j<=16;j++) {
+        const a=Math.PI*j/16
+        points.push(center.clone().addScaledVector(offset,Math.cos(a)*lane).addScaledVector(incoming,Math.sin(a)*lane))
+      }
+    } else if(incoming.equals(outgoing)) points.push(center.clone().addScaledVector(offset,lane))
+    else {
+      const a=center.clone().addScaledVector(incoming,-2.16).addScaledVector(offset,lane)
+      const b=center.clone().addScaledVector(outgoing,2.16).addScaledVector(right(outgoing),lane)
+      const corner=center.clone().addScaledVector(offset,lane).addScaledVector(right(outgoing),lane)
+      points.push(...new T.QuadraticBezierCurve3(a,corner,b).getPoints(12))
+    }
+  }
+  points.push(points[0])
+  const distance=[0]
+  for(let i=1;i<points.length;i++) distance.push(distance[i-1]+points[i].distanceTo(points[i-1]))
+  return {points,distance,length:distance.at(-1)}
 }
 
 export function createHighways(scene) {
-  const cube=new T.BoxGeometry()
-  const metal=new T.MeshStandardMaterial({roughness:.43,metalness:.32})
-  const light=new T.MeshBasicMaterial({toneMapped:false})
-  const batches=[]
-  const pose=new T.Object3D(), tint=new T.Color()
-  const position=new T.Vector3(), tangent=new T.Vector3(), side=new T.Vector3()
-  const offset=new T.Vector3(), basis=new T.Matrix4(), vertical=new T.Vector3()
-  let active=[],cars
-
-  const guide=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({
-    transparent:true,opacity:.73,depthTest:false,depthWrite:false,toneMapped:false
-  }))
-  guide.renderOrder=10
-  function preview(line,valid=true) {
-    scene.remove(guide)
-    guide.geometry.dispose()
-    if(!line) return
-    guide.geometry=new T.TubeGeometry(alignment(line.a,line.b),64,.24,6,false)
-    guide.material.color.setHex(valid?colors[line.kind]:0xff4933)
-    scene.add(guide)
-  }
-
-  function batch(material,count) {
-    const mesh=new T.InstancedMesh(cube,material,count)
-    mesh.count=0
-    scene.add(mesh)
-    batches.push(mesh)
-    return mesh
-  }
-  function frame(curve,t) {
-    curve.getPointAt(t,position)
-    curve.getTangentAt(t,tangent)
-    side.crossVectors(tangent,up).normalize()
-    vertical.crossVectors(side,tangent)
-    pose.quaternion.setFromRotationMatrix(basis.makeBasis(tangent,vertical,side))
-  }
-  function box(mesh,color,x,y,z,w,h,d) {
-    offset.set(x,y,z).applyQuaternion(pose.quaternion)
-    pose.position.copy(position).add(offset)
-    pose.scale.set(w,h,d)
-    pose.updateMatrix()
-    mesh.setMatrixAt(mesh.count,pose.matrix)
-    mesh.setColorAt(mesh.count++,tint.setHex(color))
-  }
-
-  function rebuild(lines,low) {
-    for(const mesh of batches) {
+  const material=vehicleMaterial(),geometries=new Map(),pose=new T.Object3D()
+  const batches=[],paintColor=new T.Color()
+  function rebuild(transit,low) {
+    for(const {mesh} of batches) {
       scene.remove(mesh)
       mesh.dispose()
     }
     batches.length=0
-    const routes=lines.filter(({a,b})=>a.x!==b.x||a.z!==b.z).map(line=>route(line,low))
-    active=routes.filter(r=>r.online)
-    if(!routes.length) return
-    const segments=routes.reduce((sum,r)=>sum+r.steps,0)
-    const deck=batch(metal,segments*5)
-    const lights=batch(light,segments*3)
-    for(const {curve,distance,steps,color,online} of routes) {
-      const length=distance/steps
-      for(let i=0;i<steps;i++) {
-        frame(curve,(i+.5)/steps)
-        box(deck,online?0x394659:0x222a37,0,0,0,length+.055,.16,1.17)
-        for(const s of [-1,1]) {
-          box(deck,online?0x91a3b6:0x424957,0,.07,s*.56,length+.11,.17,.085)
-          box(lights,color,0,.16,s*.56,length+.11,.032,.072)
-        }
-        box(lights,color,0,.087,0,length*.53,.018,.036)
-        if(i%4===2) {
-          frame(curve,i/steps)
-          box(deck,0x687789,0,-.17,0,.34,.23,1.53)
-          box(deck,0x303d50,0,-.56,0,.25,.62,.49)
-        }
+    const fleet={car:[],truck:[],bus:[]}
+    let id=0
+    for(const path of circuits(transit.roads)) {
+      const road=track(path)
+      const count=Math.max(1,Math.floor(road.length/(low?10:7)))
+      for(let i=0;i<count;i++,id++) {
+        const kind=id%5===3?'truck':'car'
+        fleet[kind].push({road,offset:i/count,speed:3.85,color:colors[id%colors.length]})
       }
     }
-    if(!active.length) return
-    cars=batch(light,active.reduce((count,r)=>count+r.service.length*18,0))
-    cars.frustumCulled=false
-    cars.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    update(0)
-  }
-
-  function update(time) {
-    if(guide.parent) guide.material.opacity=.68+.16*Math.sin(time*4)
-    if(!active.length) return
-    cars.count=0
-    for(const {curve,distance,service,pace} of active) {
-      const velocity=speed[service.includes('freight')?'freight':service[0]]*pace
-      for(let j=0;j<service.length;j++) for(const s of [-1,1]) {
-        const kind=service[j],color=colors[kind]
-        const phase=time*velocity/distance+(s===1?.26:.64)+j/service.length
-        for(let i=0;i<3;i++) {
-          const u=(phase+1-i*.84/distance)%1
-          frame(curve,s===1?u:1-u)
-          const z=s*.285
-          box(cars,0x344354,0,.22,z,.79,.24,.39)
-          box(cars,color,0,.29,z,.72,.095,.406)
-          box(cars,kind==='freight'&&i?color:0xe6f4ff,0,.37,z,.68,.09,.38)
-        }
-      }
+    for(const [route,line] of transit.lines.entries()) {
+      if(!line.path.length) continue
+      const path=line.path
+      const road=path.length===1?
+        track([{x:path[0].x-.075,z:path[0].z},{x:path[0].x+.075,z:path[0].z}]):
+        track(path.concat(path.slice(1,-1).reverse()))
+      fleet.bus.push({road,offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
     }
-    cars.instanceMatrix.needsUpdate=true
-    cars.instanceColor.needsUpdate=true
+    for(const [kind,vehicles] of Object.entries(fleet)) {
+      if(!vehicles.length) continue
+      const key=kind+low
+      if(!geometries.has(key)) geometries.set(key,vehicleGeometry(kind,low))
+      const mesh=new T.InstancedMesh(geometries.get(key),material,vehicles.length)
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      mesh.frustumCulled=false
+      vehicles.forEach((v,i)=>mesh.setColorAt(i,paintColor.setHex(v.color)))
+      scene.add(mesh)
+      batches.push({mesh,vehicles})
+    }
+    update(0,transit.lines)
   }
-  return {rebuild,update,preview}
+  let latestLines
+  function update(time,lines=latestLines) {
+    latestLines=lines
+    for(const {mesh,vehicles} of batches) {
+      let slot=0
+      for(const v of vehicles) {
+        if(v.route!==undefined) {
+          if(!lines[v.route]?.riders) {v.slot=-1;continue}
+          if(v.slot!==slot) {
+            v.slot=slot
+            mesh.setColorAt(slot,paintColor.setHex(v.color))
+            mesh.instanceColor.needsUpdate=true
+          }
+        }
+        const {road:{points,distance,length},offset,speed}=v
+        const d=(offset*length+time*speed)%length
+        let lo=0,hi=distance.length-1
+        while(hi-lo>1) {
+          const mid=(lo+hi)>>1
+          if(distance[mid]<=d) lo=mid
+          else hi=mid
+        }
+        const a=points[lo],b=points[hi]
+        pose.position.lerpVectors(a,b,(d-distance[lo])/(distance[hi]-distance[lo]))
+        pose.rotation.y=Math.atan2(a.z-b.z,b.x-a.x)
+        pose.updateMatrix()
+        mesh.setMatrixAt(slot++,pose.matrix)
+      }
+      mesh.count=slot
+      mesh.instanceMatrix.needsUpdate=true
+    }
+  }
+  return {rebuild,update}
 }

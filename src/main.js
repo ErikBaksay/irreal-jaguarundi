@@ -7,7 +7,7 @@ import * as sim from './sim.js'
 import {createView} from './view.js'
 import {createSoundscape} from './soundscape.js'
 import {meridian} from './meridian.js'
-import {plan,lineError} from './transit.js'
+import {addService,capacity,isHome,isJob,pathsFrom} from './transit.js'
 
 const $=id=>document.getElementById(id)
 const {modules,types}=sim
@@ -75,8 +75,7 @@ function begin(sandbox,station) {
   store('mode',name)
   speed=1
   fraction=page=rotation=0
-  choice=selected=preview=origin=destination=null
-  view.highwayPreview(null)
+  choice=selected=preview=null
   $('modal').close()
   update(true)
   view.choose(null,null,0)
@@ -128,7 +127,7 @@ function hud(controls=true) {
     [1,2,4].map(v=>button('speed:'+v,v+'×','speed '+(speed===v?'on':''))).join('')
 }
 function tray() {
-  const entries=page?types.slice(7):types.slice(0,7)
+  const entries=page?types.slice(8):types.slice(0,8)
   const more=button('more',icon(page?ChevronLeft:Grid2X2)+(page?'Back':'More'),'tile',page?'Basic modules':'More modules')
   $('bar').innerHTML=entries.map((t,i)=>{
     const d=modules[t],locked=sim.locked(s,t)
@@ -136,10 +135,6 @@ function tray() {
   }).join('')+more
 }
 function hint() {
-  if(origin) {
-    $('hint').innerHTML=destination?'':'<div class="glass">Choose another module for the highway'+tool('cancel',X,'Cancel')+'</div>'
-    return
-  }
   document.body.classList.toggle('placing',!!choice)
   if(choice?.blocks) {
     $('hint').innerHTML='<div class="glass"><b>'+choice.blocks.length+' modules</b>'+(s.sandbox?'':cost(choice.cost))+
@@ -151,7 +146,7 @@ function hint() {
   const price=sim.locked(s,t)?value('science',d.tech):s.sandbox?'':cost(sim.price(t))
   $('hint').innerHTML='<div class="glass"><b>'+d.name+'</b>'+price+
     (d.power?value('power',signed(d.power)+' MW'):'')+
-    (choice?'Tap + to build'+tool('pin',Pin,'Keep building',pinned?'active':'')+tool('rotate',RotateCw,'Rotate preview')+tool('cancel',X,'Cancel'):'')+
+    (choice?'Tap + to build'+tool('pin',Pin,'Keep building',pinned?'active':'')+(choice==='link'?'':tool('rotate',RotateCw,'Rotate preview'))+tool('cancel',X,'Cancel'):'')+
     '<small>'+d.info+'</small></div>'
 }
 $('bar').addEventListener('pointerover',e=>{
@@ -161,7 +156,6 @@ $('bar').addEventListener('pointerover',e=>{
 })
 $('bar').onpointerleave=()=>{preview=null;hint()}
 function panel() {
-  if(origin&&destination) return previewHighway(destination)
   const b=selected
   $('panel').hidden=!b
   if(!b) return
@@ -180,85 +174,51 @@ function panel() {
     body+=button('trade','Trade goods','rowBtn')
   }
   if(b.type==='lab') body+=button('tech','Research designs','primary')
-  if(!['core','link'].includes(b.type)&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
-  const lines=n.transit.lines.filter(l=>l.a===b||l.b===b)
-  body+=button('highways','Space highways · '+lines.length+'/4 '+icon(ChevronRight),'rowBtn')
+  if(b.type!=='core'&&b.level<3) body+=button('upgrade',icon(MoveUp)+'Upgrade '+(s.sandbox?'':cost(sim.price(b.type,b.level))),'primary')
+  if(b.type==='link') body+=line('Commuters',(n.transit.loads.get(b)||0)+' / '+capacity(b))
+  if(isJob(b)) body+=line('Workers by bus',(n.transit.jobs.get(b)||0)+' / '+8*b.level)
+  if(isHome(b)) body+=line('Residents commuting',n.transit.homes.get(b)||0)
+  if(isHome(b)) body+=button('newLine:'+s.blocks.indexOf(b),'Start bus line','primary')
+  if(isHome(b)||isJob(b)||b.type==='link') body+=button('traffic','Transport network '+icon(ChevronRight),'rowBtn')
   if(b.type!=='core') body+=button('copyDistrict','Copy district'+icon(ChevronRight),'rowBtn')
   if(sim.canStyle(b.type)) body+='<div class="actions" aria-label="Architecture">'+sim.styles.map((name,i)=>
     button('style:'+i,name,i===(b.style||0)?'soft active':'soft')).join('')+'</div>'
   body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
     button('copyPaint','Match type','soft')+button('clearPaint','Reset','soft')+'</div>'
-  body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+tool('rotate',RotateCw,'Rotate module')
+  body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+(b.type==='link'?'':tool('rotate',RotateCw,'Rotate module'))
   if(b.type!=='core') body+=tool('toggle',Power,b.off?'Enable':'Disable',b.off?'neg':'')+
     (d.power<0?tool('priority',Star,b.priority?'Normal priority':'Prioritize power',b.priority?'active':''):'')+tool('remove',Trash2,'Recycle','neg')
   body+='</div>'
   $('panel').innerHTML=heading(d.name,'cancel')+'<div class="eyebrow" style="margin-top:7px">Level '+b.level+' · '+b.x+', '+b.z+'</div>'+body
 }
-let origin=null,destination=null
 const stopName=b=>modules[b.type].name+' ('+b.x+', '+b.z+')'
 function trafficReport() {
-  const routes=n.transit.lines.map((l,i)=>({l,i})).sort((a,b)=>b.l.traffic-a.l.traffic)
-  modal('Highway traffic','<p>Trains take the fewest powered links. Cyan carries passengers, amber carries freight and violet marks idle service. Each module level adds one unit per service.</p>'+
-    '<p>Red tracks slow down and cost 40 credits per cycle for each unit above six. Build shortcuts to divert traffic.</p>'+
-    line('Congestion cost',value('cash',num(n.transit.surcharge)+' / cy'))+
-    routes.map(({l,i})=>button('inspectLine:'+i,'<span>'+stopName(l.a)+' → '+stopName(l.b)+
-      '<br><small>'+(l.online?l.passenger+' passenger · '+l.freight+' freight':'Offline')+'</small></span>'+
-      (l.excess?'<span class="neg">−'+l.excess*40+'</span>':icon(ChevronRight)),'rowBtn')).join(''))
+  const {roads,lines,riders}=n.transit
+  modal('Transport network',line('Highway tiles',roads.length)+line('Commuters',riders+' / '+s.crew)+
+    '<p>Place adjoining highway tiles beside housing and workplaces. Connected workplaces gain 15% output. Connect a farm, mine or foundry to a port for an extra shipment.</p>'+
+    button('roads','Build highway','primary')+
+    '<p>Buses follow the shortest road. Each worker fills one seat on every tile along the route. Upgrade busy roads for 12 more seats. Earlier lines take priority.</p>'+
+    lines.map((l,i)=>button('manage:'+i,'<span><b style="color:#'+l.color.toString(16).padStart(6,'0')+'">● Line '+(i+1)+'</b> · '+
+      (l.online?l.riders+' riders':l.path.length?'No power':'Road missing')+
+      '<br><small>'+stopName(l.a)+' → '+stopName(l.b)+'</small></span>'+icon(ChevronRight),'rowBtn')).join('')+
+    '<p>Start a line from housing</p>'+s.blocks.map((b,i)=>isHome(b)?button('newLine:'+i,stopName(b)+icon(ChevronRight),'rowBtn'):'').join(''))
 }
-function roadMenu(b) {
-  let list=''
-  n.transit.lines.forEach((l,i)=>{
-    if(l.a!==b&&l.b!==b) return
-    list+=button('cut:'+i,stopName(l.a===b?l.b:l.a)+' · '+(l.online?l.power+' MW':'Offline')+icon(Trash2),'rowBtn')
-  })
-  modal('Space highways','<h3>'+stopName(b)+'</h3>'+list+
-    (list?button('traffic','Network traffic','soft'):'')+
-    '<p>Connect modules across the station. Powered lines share benefits across transfers. Each line uses 2 MW plus 1 MW per grid unit, after buildings receive power.</p>'+
-    '<p>Linked extractors and foundries, or labs and biospheres, each gain 50% output and throughput. Spaceports boost housing and resorts by 50%. Habitats boost spaceport income. Freight from farms, mines or foundries adds one automatic shipment per port per cycle.</p>'+
-    button('draw','Choose destination','primary'))
-}
-function highwayHover(b) {
-  if(!origin||destination) return
-  if(!b?.type||b===origin) {
-    view.highwayPreview(null)
-    return hint()
-  }
-  const route=plan(origin,b)
-  const offline=!n.active.has(origin)||!n.active.has(b)||n.load+route.power>n.power
-  const error=lineError(s,origin,b)||sim.afford(s,route)||(offline?'Starts offline':'')
-  view.highwayPreview(route,!error)
-  $('hint').innerHTML='<div class="glass">'+modules[b.type].name+
-    (s.sandbox?'':cost(route))+value('power',route.power+' MW')+
-    (error?'<span class="neg">'+error+'</span>':'')+tool('cancel',X,'Cancel')+'</div>'
-}
-function previewHighway(b) {
-  const error=lineError(s,origin,b)
-  if(error) return notice(error)
-  destination=b
-  const pair=[origin,b].map(stop=>sim.key(stop.x,stop.z))
-  const projected=sim.stats({...s,lines:[...(s.lines||[]),pair]},net)
-  const route=projected.transit.lines.at(-1)
-  view.highwayPreview(route,route.online&&!sim.afford(s,route))
-  const gains=['cash','beds','food','ore','alloy','science'].map(k=>{
-    const change=projected[k]-n[k]
-    return change?line(k==='beds'?'Housing':resources[k][1]+' / cy',signed(change)):''
+function newLine(i) {
+  const home=s.blocks[i],pathTo=pathsFrom(home,net)
+  const list=s.blocks.map((job,j)=>{
+    if(!isJob(job)) return ''
+    const path=pathTo(job)
+    if(!path.length||n.transit.lines.some(l=>l.a===home&&l.b===job)) return ''
+    return button('run:'+i+','+j,'<span>'+stopName(job)+'<br><small>'+path.length+' road tiles · '+
+      (n.active.has(home)&&n.active.has(job)?8*job.level-(n.transit.jobs.get(job)||0)+' open seats':'Offline')+'</small></span>'+icon(Plus),'rowBtn')
   }).join('')
-  const capacity=projected.transit.ports.size-n.transit.ports.size
-  $('panel').hidden=false
-  $('panel').innerHTML=heading('Plan highway','cancel')+
-    '<p>'+stopName(origin)+' → '+stopName(b)+'</p>'+
-    line('Construction',s.sandbox?'Free':cost(route))+line('Power',route.power+' MW')+
-    (route.online?line('Traffic',route.passenger+' passenger · '+route.freight+' freight')+gains+
-      (capacity?line('Shipments / cy',signed(capacity)):''):'<p class="neg">The route will start offline.</p>')+
-    (sim.afford(s,route)?'<p class="neg">'+sim.afford(s,route)+'</p>':'')+
-    '<p>Tap another module to compare routes.</p>'+button('connect','Build highway','primary')
-  hint()
+  modal('Start bus line','<p>From '+stopName(home)+'. Choose a workplace to launch a free service. Fully staffed workplaces gain another 50% output.</p>'+
+    (list||'<p>No new destinations. Place a continuous highway beside this home and a workplace, such as a spaceport or lab.</p>')+
+    button('roads','Build highway','primary')+button('traffic','Transport network','rowBtn'))
 }
 function select(b,type=null) {
-  if(origin&&b) return previewHighway(b)
-  origin=destination=null
-  view.highwayPreview(null)
-  if(!type) pinned=false
+  if(!type||choice==='link') pinned=false
+  if(type==='link') pinned=true
   choice=type
   selected=b
   rotation=0
@@ -315,7 +275,7 @@ function overview() {
   }).join('')
   modal('Station overview','<div class="eyebrow">'+slot()+' · '+s.blocks.length+' modules</div>'+stock+
     '<p>'+n.active.size+' online · '+n.linked+' linked · '+n.docks+' arrival capacity</p>'+
-    (n.transit.lines.length?button('traffic','Highway traffic'+(n.transit.surcharge?' · −'+num(n.transit.surcharge)+' / cy':'')+icon(ChevronRight),'rowBtn'):'')+
+    button('traffic','Transport network · '+n.transit.riders+' riders'+icon(ChevronRight),'rowBtn')+
     (n.demand>n.power?'<p class="neg">Add solar arrays or disable a consumer. The star on a module gives it first access to power.</p>':'')+
     (n.efficiency<1?'<p class="neg">Add extractors or import ore to supply your foundries.</p>':'')+
     '<div class="actions">'+button('trade','Trade','soft')+button('tech','Technology','soft')+button('help','Guide','soft')+'</div>')
@@ -374,7 +334,7 @@ function settings() {
 }
 function guide() {
   modal('Flight manual',`<h3>Build an orbital city</h3>
-    <p>For a highway, select a building → Space highways → Choose destination. Pick a second building and confirm Build highway. Try a habitat and a spaceport. Use Copy district to repeat a layout with its internal highways.</p>
+    <p>Choose Highway and place tiles side by side. Connect a habitat to a workplace by running the road beside both. Select the habitat → Start bus line → choose the job. Upgrade crowded highway tiles or build shortcuts.</p>
     <p>Pick a design below, then a glowing + beside the station. Pin the design for repeated builds. Corridors form automatically. Select any building to inspect, rotate, upgrade or recycle it. Leave a path to Command.</p>
     <h3>Keep the station running</h3>
     <p>One cycle lasts 60 seconds at 1×. Each resident pays 12 credits and eats one food per cycle. Powered spaceports bring two people every five seconds when there are homes and food. Shortages drive people away.</p>
@@ -384,7 +344,7 @@ function guide() {
     <p>Claim objectives for rewards. Research unlocks designs under More. Once the star gate opens, population contracts continue indefinitely. Sandbox gives free construction and a fixed population.</p>
     <h3>Camera & controls</h3>
     <p>Drag to pan. Right-drag or Shift-drag to orbit. Scroll to zoom. On touchscreens, pinch, twist or slide two fingers vertically. Swipe the build tray for more designs.</p>
-    <p>WASD to pan · Q/E to orbit · F to frame · R to rotate · Space to pause · 1–7 to build · Esc to cancel · H for photo mode. Select the camera for an automatic flyover and clean PNG captures.</p>`)
+    <p>WASD to pan · Q/E to orbit · F to frame · R to rotate · Space to pause · 1–8 to build · Esc to cancel · H for photo mode. Select the camera for an automatic flyover and clean PNG captures.</p>`)
 }
 function objective() {
   if(s.sandbox) return guide()
@@ -502,7 +462,7 @@ function act(action) {
   if(a==='choose') {
     if(sim.locked(s,t)) return design(t)
     dialog.close()
-    page=Number(types.indexOf(t)>=7)
+    page=Number(types.indexOf(t)>=8)
     select(null,choice===t?null:t)
   }
   if(a==='more') {
@@ -512,11 +472,11 @@ function act(action) {
   }
   if(a==='cancel') select(null)
   if(a==='copyDistrict') {
-    modal('Copy district','<p>Copy connected modules around '+stopName(b)+', including upgrades, colors, routes and internal highways. Command stays behind. Rotate to fit and pin to repeat.</p>'+
+    modal('Copy district','<p>Copy connected modules around '+stopName(b)+', including upgrades, colors, routes and internal bus lines. Command stays behind. Rotate to fit and pin to repeat.</p>'+
       [0,1,2].map(r=>{
         const template=sim.blueprint(s,b,r)
         return button('stamp:'+r,'<span>'+(r?(2*r+1)+' × '+(2*r+1):'Selected module')+
-          '<br><small>'+template.blocks.length+' modules · '+template.lines.length+' highways</small></span>'+
+          '<br><small>'+template.blocks.length+' modules · '+template.lines.length+' bus lines</small></span>'+
           (s.sandbox?icon(ChevronRight):cost(template.cost)),'rowBtn')
       }).join(''))
   }
@@ -525,38 +485,34 @@ function act(action) {
     select(null,sim.blueprint(s,b,Number(t)))
   }
   if(a==='traffic') trafficReport()
-  if(a==='inspectLine') {
-    select(null)
-    const stop=n.transit.lines[Number(t)].a
+  if(a==='roads') {
     dialog.close()
-    select(stop)
-    view.focus(stop)
-  }
-  if(a==='highways') roadMenu(b)
-  if(a==='draw') {
-    dialog.close()
-    select(null)
-    origin=b
-    view.choose(null,b,0)
+    page=0
+    select(null,'link')
+    pinned=true
     hint()
   }
-  if(a==='connect') {
-    dialog.close()
-    const from=origin
-    const err=sim.highway(s,from,destination)
+  if(a==='newLine') newLine(Number(t))
+  if(a==='run') {
+    const [home,job]=t.split(',').map(i=>s.blocks[Number(i)])
+    const err=addService(s,net,home,job)
     if(err) return notice(err)
-    origin=destination=null
-    select(from)
-    finish('Highway constructed')
+    finish()
+    trafficReport()
   }
-  if(a==='cut') {
-    modal('Remove highway?','<p>Recover half the build cost. Connected districts may lose service.</p>'+
-      button('demolish:'+t,'Remove highway','danger'))
+  if(a==='manage') {
+    const l=n.transit.lines[Number(t)]
+    modal('Bus line '+(Number(t)+1),'<p>'+stopName(l.a)+' → '+stopName(l.b)+'</p>'+
+      line('Commuters',l.riders)+line('Highway tiles',l.path.length)+
+      l.path.map(r=>line(stopName(r),(n.transit.loads.get(r)||0)+' / '+capacity(r))).join('')+
+      (Number(t)?button('first:'+t,'Give first priority','primary'):'')+
+      button('disband:'+t,'Stop service','danger')+button('traffic','Back to network','rowBtn'))
   }
-  if(a==='demolish') {
-    sim.removeLine(s,Number(t))
-    dialog.close()
-    finish('Highway removed')
+  if(a==='first'||a==='disband') {
+    const [service]=s.services.splice(Number(t),1)
+    if(a==='first') s.services.unshift(service)
+    finish()
+    trafficReport()
   }
   if(a==='style'&&sim.canStyle(b.type)) {
     b.style=Number(t)
@@ -567,7 +523,7 @@ function act(action) {
     else for(const other of s.blocks) if(other.type===b.type) other.paint=b.paint||'#ffffff'
     finish(a==='clearPaint'?'Factory finish restored':'Matching modules repainted')
   }
-  if(a==='rotate') {
+  if(a==='rotate'&&choice!=='link'&&b?.type!=='link') {
     if(choice) {
       rotation=(rotation+1)%4
       view.choose(choice,null,rotation)
@@ -638,7 +594,7 @@ addEventListener('keydown',e=>{
   keys.add(k)
   const shortcut=({escape:photo?'photo':'cancel',' ':visiting?'fly':'pause',f:'frame',h:'photo',r:'rotate','+':'in','-':'out'})[k]
   if(shortcut) {e.preventDefault();act(shortcut)}
-  if(!photo&&/^[1-7]$/.test(k)) $('bar').querySelectorAll('[data-act^="choose"]')[+k-1]?.click()
+  if(!photo&&/^[1-8]$/.test(k)) $('bar').querySelectorAll('[data-act^="choose"]')[+k-1]?.click()
 })
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()))
 addEventListener('blur',()=>keys.clear())
@@ -673,9 +629,11 @@ function loop(now) {
       if(order&&!s.freight) notice(completed!==s.deliveries?'Contract complete · Science awarded':'Contract expired')
       if(s.time%10===0) save()
     }
+    const previous=n
     n=sim.stats(s,net)
     hud(false)
-    if(selected?.type==='forge'&&document.activeElement?.id!=='paint') panel()
+    view.commuters(n.transit.lines)
+    if(selected&&(selected.type==='forge'||previous.transit.riders!==n.transit.riders)&&document.activeElement?.id!=='paint') panel()
   }
   view.animate(s.time+fraction,dt)
 }
@@ -683,7 +641,7 @@ $('tools').innerHTML='<div class="stack glass">'+tool('station',ChartNoAxesCombi
   tool('tech',FlaskConical,'Technology')+tool('tour',Camera,'Cinematic flyover')+'</div><div class="stack glass">'+tool('in',Plus,'Zoom in','desktop')+tool('out',Minus,'Zoom out','desktop')+
   '<hr class="desktop">'+tool('left',RotateCcw,'Orbit left')+tool('right',RotateCw,'Orbit right')+tool('frame',Crosshair,'Frame station')+'</div>'
 try {
-  view=createView($('space'),{site,select,highwayHover,manual:()=>cameraControls(false)})
+  view=createView($('space'),{site,select,manual:()=>cameraControls(false)})
   view.setQuality(quality)
   begin(read('mode')==='sandbox')
   $('hud').hidden=true

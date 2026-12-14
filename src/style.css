@@ -177,6 +177,7 @@ dialog .price{gap:6px}
   #objective .sub{margin-top:6px}
   .progress{margin-top:7px;height:3px}
   #alerts{top:146px}
+  body.placing #tools{display:none}
   #tools{top:auto;transform:none;bottom:calc(var(--bottom) + var(--bar) + 14px)}
   .stack{padding:4px;gap:0}
   .stack .icon{width:34px;height:35px}

@@ -1,95 +1,99 @@
 const address=b=>b.x+','+b.z
-export function plan(a,b) {
-  const span=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z))
-  const types=[a.type,b.type]
-  const kind=types.some(t=>['mine','forge','garden','lab'].includes(t))?'freight':
-    types.some(t=>['tower','hotel','habitat'].includes(t))?'passenger':'express'
-  return {a,b,kind,power:2+span,cash:150+span*90,alloy:8+span*6}
-}
-export function lineError(s,a,b) {
-  if(a===b) return 'Choose another module'
-  const from=address(a),to=address(b), lines=s.lines||[]
-  for(const endpoint of [from,to]) {
-    const connections=lines.filter(pair=>pair.includes(endpoint))
-    if(connections.some(pair=>pair.includes(from)&&pair.includes(to))) return 'Already connected'
-    if(connections.length>=4) return 'All four highway ports are in use'
+export const isHome=b=>b?.type==='habitat'||b?.type==='tower'
+export const isJob=b=>['dock','hotel','lab','mine','forge','garden','beacon'].includes(b?.type)
+export const capacity=b=>12*b.level
+const colors=[0x4eedff,0xffbb4e,0xb998ff,0x63f9a4,0xff7492]
+
+// Enter at any curb next to the home. Only highway tiles can carry a bus.
+export function pathsFrom(home,net) {
+  const parent=new Map(),jobs=new Map()
+  for(const b of net.near(home)) if(b.type==='link'&&!b.off) parent.set(b,null)
+  for(const road of parent.keys()) for(const b of net.near(road)) {
+    if(b.type==='link'&&!b.off&&!parent.has(b)) parent.set(b,road)
+    if(isJob(b)&&!jobs.has(b)) jobs.set(b,road)
   }
-  return ''
-}
-export function validateLines(s,grid) {
-  if(s.lines===undefined) return
-  const used=new Set(),degree=new Map()
-  if(!Array.isArray(s.lines)) throw Error('Invalid highways')
-  for(const pair of s.lines) {
-    if(!Array.isArray(pair)||pair.length!==2||pair[0]===pair[1]) throw Error('Invalid highway')
-    const id=[...pair].sort().join('/')
-    if(used.has(id)) throw Error('Duplicate highway')
-    used.add(id)
-    for(const k of pair) {
-      degree.set(k,(degree.get(k)||0)+1)
-      if(!grid.has(k)||degree.get(k)>4) throw Error('Invalid highway port')
-    }
+  return job=>{
+    const path=[]
+    for(let b=jobs.get(job);b;b=parent.get(b)) path.push(b)
+    return path.reverse()
   }
 }
 
-// Only powered track carries traffic. Every linked district shares its
-// destinations, including through intermediate transfer stations.
-export function dispatch(s,grid,out) {
-  const adj=new Map(),served=new Set(),ports=new Set()
-  const lines=(s.lines||[]).map(([from,to])=>{
-    const a=grid.get(from),b=grid.get(to),line=plan(a,b)
-    line.passenger=line.freight=0
-    if(out.active.has(a)&&out.active.has(b)) {
-      out.demand+=line.power
-      if(out.load+line.power<=out.power) {
-        line.online=true
-        out.load+=line.power
-        for(const [x,y] of [[a,b],[b,a]]) {
-          if(!adj.has(x)) adj.set(x,[])
-          adj.get(x).push({stop:y,line})
-        }
+export function addService(s,net,home,job) {
+  if(!isHome(home)||!isJob(job)) return 'Choose housing and a workplace'
+  const a=address(home),b=address(job)
+  if(s.services?.some(([x,y])=>x===a&&y===b)) return 'Line already running'
+  if(!pathsFrom(home,net)(job).length) return 'Connect both stops with highway tiles'
+  s.services??=[]
+  s.services.push([a,b])
+}
+
+export function validateTransit(s,grid) {
+  // Retire the old elevated spans, returning their full construction cost once.
+  if(s.lines!==undefined) {
+    if(!Array.isArray(s.lines)) throw Error('Invalid highways')
+    const seen=new Set()
+    for(const pair of s.lines) {
+      if(!Array.isArray(pair)||pair.length!==2) throw Error('Invalid highway')
+      const [a,b]=pair.map(k=>grid.get(k)),id=[...pair].sort().join('/')
+      if(!a||!b||a===b||seen.has(id)) throw Error('Invalid highway')
+      seen.add(id)
+      if(!s.sandbox) {
+        const span=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z))
+        s.cash+=150+span*90
+        s.alloy+=8+span*6
       }
     }
-    return line
+    delete s.lines
+  }
+  if(s.services===undefined) return
+  const used=new Set()
+  if(!Array.isArray(s.services)) throw Error('Invalid lines')
+  for(const pair of s.services) {
+    if(!Array.isArray(pair)||pair.length!==2||!isHome(grid.get(pair[0]))||
+      !isJob(grid.get(pair[1]))||used.has(pair.join('/'))) throw Error('Invalid bus line')
+    used.add(pair.join('/'))
+  }
+}
+
+export function dispatch(s,net,active) {
+  const roads=[],ports=new Set(),loads=new Map(),jobs=new Map(),homes=new Map(),access=new Set()
+  const visited=new Set()
+  for(const root of active.keys()) {
+    if(root.type!=='link'||visited.has(root)) continue
+    const district=new Set([root]),stops=new Set()
+    let freight=false
+    for(const road of district) {
+      roads.push(road)
+      visited.add(road)
+      for(const b of net.near(road)) {
+        if(!active.has(b)) continue
+        if(b.type==='link') district.add(b)
+        if(isHome(b)||isJob(b)) stops.add(b)
+        if(['mine','garden','forge'].includes(b.type)) freight=true
+      }
+    }
+    for(const b of stops) {
+      if(stops.size>1&&isJob(b)) access.add(b)
+      if(freight&&b.type==='dock') ports.add(b)
+    }
+  }
+  let available=s.crew
+  const routes=new Map()
+  const lines=(s.services||[]).map(([from,to],i)=>{
+    const a=net.grid.get(from),b=net.grid.get(to)
+    if(!routes.has(a)) routes.set(a,pathsFrom(a,net))
+    const path=routes.get(a)(b)
+    const online=path.length>0&&active.has(a)&&active.has(b)
+    const residents=(a.type==='tower'?64:16)*a.level-(homes.get(a)||0)
+    const openings=8*b.level-(jobs.get(b)||0)
+    let riders=online?Math.min(available,residents,openings):0
+    for(const road of path) riders=Math.min(riders,capacity(road)-(loads.get(road)||0))
+    for(const road of path) loads.set(road,(loads.get(road)||0)+riders)
+    jobs.set(b,(jobs.get(b)||0)+riders)
+    homes.set(a,(homes.get(a)||0)+riders)
+    available-=riders
+    return {a,b,path,riders,online,color:colors[i%colors.length]}
   })
-  // Multi-source BFS finds the fewest transfers. Accumulate demand backwards
-  // so even a long chain only needs one pass per destination class.
-  function route(origins,targets,kind,beneficiaries=served) {
-    const queue=[],paths=new Map()
-    for(const b of adj.keys()) if(targets.includes(b.type)) {
-      paths.set(b,{load:0})
-      queue.push(b)
-    }
-    for(const b of queue) {
-      for(const {stop,line} of adj.get(b)) {
-        if(paths.has(stop)) continue
-        const load=origins.includes(stop.type)?stop.level:0
-        if(load) beneficiaries.add(stop)
-        paths.set(stop,{load,line,parent:paths.get(b)})
-        queue.push(stop)
-      }
-    }
-    for(let i=queue.length-1;i>=0;i--) {
-      const {load,line,parent}=paths.get(queue[i])
-      if(!line) continue
-      line[kind]+=load
-      parent.load+=load
-    }
-  }
-  if(adj.size) {
-    route(['habitat','tower','hotel'],['dock'],'passenger')
-    route(['dock'],['habitat'],'passenger')
-    route(['mine'],['forge'],'freight')
-    route(['forge'],['mine'],'freight')
-    route(['garden'],['lab'],'freight')
-    route(['lab'],['garden'],'freight')
-    route(['dock'],['mine','forge','garden'],'freight',ports)
-  }
-  let surcharge=0
-  for(const line of lines) {
-    line.traffic=line.passenger+line.freight
-    line.excess=Math.max(0,line.traffic-6)
-    surcharge+=line.excess*40
-  }
-  return {lines,served,ports,surcharge}
+  return {roads,ports,access,lines,loads,jobs,homes,riders:s.crew-available}
 }

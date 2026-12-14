@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {model, pitch, hullMaterial, gardenScale} from './models.js'
-import {key, types, rotateDistrict} from './sim.js'
+import {key, types, dirs, rotateDistrict} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
 import {createHighways} from './highways.js'
@@ -37,7 +37,7 @@ function thumbnails(renderer) {
   renderer.setSize(192,128,false)
   const images={}
   for(const t of types) {
-    const mesh=new T.Mesh(model(t),hull)
+    const mesh=new T.Mesh(t==='link'?model(t,false,3,5):model(t),hull)
     if(t==='garden') mesh.add(new T.Mesh(canopy,glass))
     if(t==='dock') {
       const ship=new T.Mesh(model('ship'),hull)
@@ -46,7 +46,7 @@ function thumbnails(renderer) {
     }
     scene.add(mesh)
     const b=new T.Box3().setFromObject(mesh),c=b.getCenter(new V())
-    const r=({solar:3.72,link:1.62,tower:3.76,beacon:3.72,dock:2.55,mine:2.98})[t]||2.49
+    const r=({solar:3.72,link:3.47,tower:3.76,beacon:3.72,dock:2.55,mine:2.98})[t]||2.49
     const cam=new T.OrthographicCamera(-1.5*r,1.5*r,r,-r,.1,100)
     cam.position.set(6,t==='solar'?7:5,9).add(c)
     cam.lookAt(c)
@@ -171,6 +171,9 @@ export function createView(canvas,actions) {
     dummy.updateMatrix()
     m.setMatrixAt(i,dummy.matrix)
   }
+  function roadMask(b) {
+    return dirs.reduce((mask,[dx,dz],i)=>net.grid.get(key(b.x+dx,b.z+dz))?.type==='link'?mask|(1<<i):mask,0)
+  }
   function rebuild(s,n,p,reset=false) {
     state=s
     net=n
@@ -182,7 +185,7 @@ export function createView(canvas,actions) {
       assembly.reset()
     }
     low=quality==='Eco'||s.blocks.length>44
-    highways.rebuild(p.transit.lines,low)
+    highways.rebuild(p.transit,low)
     renderer.shadowMap.enabled=quality!=='Eco'
     renderer.shadowMap.needsUpdate=true
     const groups=new Map()
@@ -191,7 +194,7 @@ export function createView(canvas,actions) {
       groups.get(type).push(b)
     }
     for(const b of state.blocks) {
-      add(b.type+':'+b.level+':'+(b.style||0),b)
+      add(b.type+':'+b.level+':'+(b.type==='link'?roadMask(b):b.style||0),b)
       if(b.type==='garden') add('glass:'+b.level,b)
       if(b.type==='dock' && ships.length<10) {
         const ship=new T.Mesh(model('ship',low),hull)
@@ -201,7 +204,7 @@ export function createView(canvas,actions) {
         scene.add(ship)
       }
       for(const other of net.near(b)) {
-        if(other.x<b.x||other.z<b.z) continue
+        if(other.x<b.x||other.z<b.z||(other.type==='link'&&b.type==='link')) continue
         const route={x:(b.x+other.x)/2,z:(b.z+other.z)/2,rot:other.z===b.z?0:1,a:b,b:other}
         add('bridge',route)
         if(p.active.has(b)&&p.active.has(other)) routes.push(route)
@@ -214,7 +217,7 @@ export function createView(canvas,actions) {
       m.userData.blocks=blocks
       blocks.forEach((b,i)=>{
         dummy.scale.setScalar(dome?gardenScale(level):1)
-        instance(m,i,b.x*pitch,b.y||0,b.z*pitch,b.rot*pi/2)
+        instance(m,i,b.x*pitch,b.y||0,b.z*pitch,b.type==='link'?0:b.rot*pi/2)
         if(b.type) {
           const tint=new T.Color(b.paint??0xffffff)
           if(!p.active.has(b)) tint.multiplyScalar(.16)
@@ -224,8 +227,17 @@ export function createView(canvas,actions) {
       if(type!=='bridge') targets.push(m)
     }
     dummy.scale.setScalar(1)
-    carts=batch(model('cart',low),hull,Math.min(routes.length,140),false)
-    carts.frustumCulled=false
+    const traffic={cart:[],van:[],truck:[]}
+    routes.slice(0,low?100:160).forEach((r,i)=>{
+      const cargo=[r.a,r.b].some(b=>['mine','forge','dock'].includes(b.type))
+      traffic[cargo?'truck':i%3?'cart':'van'].push({...r,phase:i*.354})
+    })
+    carts=Object.entries(traffic).filter(([,list])=>list.length).map(([type,list])=>{
+      const mesh=batch(model(type,low),hull,list.length,false)
+      mesh.frustumCulled=false
+      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+      return {mesh,list,speed:type==='truck'?.14:type==='van'?.17:.21}
+    })
     markers()
   }
   function markers() {
@@ -359,7 +371,6 @@ export function createView(canvas,actions) {
     e.preventDefault()
     dolly(Math.exp(clamp(e.deltaY*.0013,-.45,.45)))
   },{passive:false})
-  let lastHover
   function animate(time,dt) {
     if(tour) flyby(dt)
     const f=1-Math.exp(-dt*11)
@@ -384,23 +395,20 @@ export function createView(canvas,actions) {
     }
     orbitSky.update(time)
     fleet(time,quality)
-    if(lastHover!==hover) {
-      lastHover=hover
-      actions.highwayHover(hover)
-    }
-    highways.update(time)
+    highways.update(time,production.transit.lines)
     meteors(time,quality)
     gates.update(time)
     assembly.update(dt)
     halo.rotation.y=time*.048
     beacon.visible=time%2<.48
-    for(let i=0;i<carts.count;i++) {
-      const r=routes[i]
-      const u=(time*.102+i*.354)%2
-      const d=clamp(1-Math.abs(1-u),0,1)-.5
-      instance(carts,i,(r.x+(r.rot?0:d))*pitch,.035,(r.z+(r.rot?d:0))*pitch,(u>1?pi:0)-r.rot*pi/2)
+    for(const {mesh,list,speed} of carts) {
+      for(let i=0;i<list.length;i++) {
+        const r=list[i],u=(time*speed+r.phase)%2
+        const d=(.5-Math.abs(1-u))*.86
+        instance(mesh,i,(r.x+(r.rot?0:d))*pitch,.032,(r.z+(r.rot?d:0))*pitch,(u>1?pi:0)-r.rot*pi/2)
+      }
+      mesh.instanceMatrix.needsUpdate=true
     }
-    carts.instanceMatrix.needsUpdate=true
     ships.forEach((m,i)=>{
       const b=m.userData.block,u=production.active.has(b)?(time+i*11+2)%26:0
       const t=Math.max(0,1-Math.abs(u-16)/10), dir=u>16?-1:1
@@ -416,11 +424,14 @@ export function createView(canvas,actions) {
     selection.visible=!!mark
     if(mark) {
       selection.position.set(mark.x*pitch,.085,mark.z*pitch)
-      selection.scale.setScalar(({core:1.35,solar:1.48,link:.55})[mark.type]||1)
+      selection.scale.setScalar(({core:1.35,solar:1.48,link:1})[mark.type]||1)
       selection.material.opacity=selected?.96:.51
     }
     ghost.visible=!!(build&&hover&&!hover.type)
-    if(ghost.visible) ghost.position.set(hover.x*pitch,0,hover.z*pitch)
+    if(ghost.visible) {
+      ghost.position.set(hover.x*pitch,0,hover.z*pitch)
+      if(build==='link') ghost.children[0].geometry=model('link',low,1,roadMask(hover))
+    }
     for(const {el,b} of anchors) {
       tmp.set(b.x*pitch,b.type?2:0,b.z*pitch).project(camera)
       const visible=Math.abs(tmp.x)<1&&Math.abs(tmp.y)<1&&Math.abs(tmp.z)<1
@@ -429,10 +440,11 @@ export function createView(canvas,actions) {
     }
     renderer.render(scene,camera)
   }
-  return {images,rebuild,animate,highwayPreview:highways.preview,dolly,orbit,pan,frame,ready:orbitSky.ready,
+  return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
     photograph,fly,stopTour,
+    commuters(lines) {production.transit.lines=lines},
     assemble(b) {
-      assembly.start(b,model(b.type,low,b.level,b.style))
+      assembly.start(b.type==='link'?{...b,rot:0}:b,model(b.type,low,b.level,b.type==='link'?roadMask(b):b.style))
     },
     capture() {
       renderer.render(scene,camera)
@@ -447,7 +459,7 @@ export function createView(canvas,actions) {
       if(type) for(const part of footprint.length?footprint:[{type,x:0,z:0,rot}]) {
         const mesh=new T.Mesh(model(part.type,low,part.level,part.style),assembly.preview)
         mesh.position.set(part.x*pitch,0,part.z*pitch)
-        mesh.rotation.y=part.rot*pi/2
+        mesh.rotation.y=part.type==='link'?0:part.rot*pi/2
         ghost.add(mesh)
       }
       markers()
