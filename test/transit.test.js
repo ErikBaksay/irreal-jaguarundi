@@ -59,3 +59,41 @@ test('Meridian buses reroute around closures and all vehicle transforms stay fin
   roads.rebuild({roads:[],lines:[]},false)
   assert.equal(scene.children.length,0)
 })
+
+test('crossing traffic takes turns and both axes keep moving',()=>{
+  const roads=[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([x,z])=>block('link',x,z))
+  const scene=new Scene(),traffic=createHighways(scene)
+  traffic.rebuild({roads,lines:[{path:[roads[1],roads[0],roads[2]],riders:8,color:0xffffff}]},false)
+  let horizontal=0,vertical=0
+  for(let i=0;i<600;i++) {
+    traffic.update(i/10)
+    let crossing=0
+    for(const mesh of scene.children) for(let j=0;j<mesh.count;j++) {
+      const matrix=mesh.instanceMatrix.array
+      const x=Math.abs(matrix[16*j+12]),z=Math.abs(matrix[16*j+14])
+      if(Math.max(x,z)<2) {
+        crossing++
+        if(Math.abs(matrix[16*j])>.9) horizontal++
+        else vertical++
+      }
+    }
+    assert.ok(crossing<=1)
+  }
+  assert.ok(horizontal>20&&vertical>20)
+})
+
+test('two-tile shuttle does not gridlock with local cars',()=>{
+  const roads=[block('link',0,0),block('link',1,0)]
+  const scene=new Scene(),traffic=createHighways(scene)
+  traffic.rebuild({roads,lines:[{path:roads,riders:6,color:0xffffff}]},false)
+  const bus=scene.children.at(-1)
+  for(let cycle=0;cycle<4;cycle++) {
+    const positions=[]
+    for(let i=0;i<100;i++) {
+      traffic.update(cycle*10+i/10)
+      assert.equal(bus.count,1)
+      positions.push(bus.instanceMatrix.array[12])
+    }
+    assert.ok(Math.max(...positions)-Math.min(...positions)>7)
+  }
+})

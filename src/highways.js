@@ -106,38 +106,45 @@ function circuits(roads) {
   return paths
 }
 
-// Precompute lane curves at rebuild time. Animation only interpolates samples.
+// A movement starts and ends at the midpoint between two tiles. A queue
+// waits here until both the intersection and its outgoing lane are clear.
 function track(path) {
-  const points=[],p=path.map(b=>new V(b.x*pitch,.20,b.z*pitch))
+  const p=path.map(b=>new V(b.x*pitch,.20,b.z*pitch))
   const right=v=>new V(-v.z,0,v.x)
-  for(let i=0;i<p.length;i++) {
-    const center=p[i]
+  return p.map((center,i)=>{
+    const points=[]
     const incoming=center.clone().sub(p[(i+p.length-1)%p.length]).normalize()
     const outgoing=p[(i+1)%p.length].clone().sub(center).normalize()
     const offset=right(incoming)
+    points.push(center.clone().addScaledVector(incoming,-pitch/2).addScaledVector(offset,lane))
     if(incoming.dot(outgoing)<0) {
       for(let j=0;j<=16;j++) {
         const a=Math.PI*j/16
         points.push(center.clone().addScaledVector(offset,Math.cos(a)*lane).addScaledVector(incoming,Math.sin(a)*lane))
       }
-    } else if(incoming.equals(outgoing)) points.push(center.clone().addScaledVector(offset,lane))
-    else {
+    } else if(!incoming.equals(outgoing)) {
       const a=center.clone().addScaledVector(incoming,-2.16).addScaledVector(offset,lane)
       const b=center.clone().addScaledVector(outgoing,2.16).addScaledVector(right(outgoing),lane)
       const corner=center.clone().addScaledVector(offset,lane).addScaledVector(right(outgoing),lane)
       points.push(...new T.QuadraticBezierCurve3(a,corner,b).getPoints(12))
     }
-  }
-  points.push(points[0])
-  const distance=[0]
-  for(let i=1;i<points.length;i++) distance.push(distance[i-1]+points[i].distanceTo(points[i-1]))
-  return {points,distance,length:distance.at(-1)}
+    points.push(center.clone().addScaledVector(outgoing,pitch/2).addScaledVector(right(outgoing),lane))
+    const distance=[0]
+    for(let j=1;j<points.length;j++) distance.push(distance[j-1]+points[j].distanceTo(points[j-1]))
+    const tile=path[i],prev=path[(i+path.length-1)%path.length]
+    return {points,distance,length:distance.at(-1),tile,entry:prev.x+','+prev.z+'>'+tile.x+','+tile.z}
+  })
 }
 
 export function createHighways(scene) {
   const material=vehicleMaterial(),geometries=new Map(),pose=new T.Object3D()
   const batches=[],paintColor=new T.Color()
+  const junctions=new Set(),lanes=new Set()
+  let vehiclesInOrder=[],lastTime
   function rebuild(transit,low) {
+    lastTime=undefined
+    junctions.clear()
+    lanes.clear()
     for(const {mesh} of batches) {
       scene.remove(mesh)
       mesh.dispose()
@@ -147,7 +154,7 @@ export function createHighways(scene) {
     let id=0
     for(const path of circuits(transit.roads)) {
       const road=track(path)
-      const count=Math.max(1,Math.floor(road.length/(low?10:7)))
+      const count=Math.max(1,Math.floor(road.length/(low?3:2)))
       for(let i=0;i<count;i++,id++) {
         const kind=id%5===3?'truck':'car'
         fleet[kind].push({road,offset:i/count,speed:3.85,color:colors[id%colors.length]})
@@ -156,10 +163,8 @@ export function createHighways(scene) {
     for(const [route,line] of transit.lines.entries()) {
       if(!line.path.length) continue
       const path=line.path
-      const road=path.length===1?
-        track([{x:path[0].x-.075,z:path[0].z},{x:path[0].x+.075,z:path[0].z}]):
-        track(path.concat(path.slice(1,-1).reverse()))
-      fleet.bus.push({road,offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
+      const road=path.length===1?[]:track(path.concat(path.slice(1,-1).reverse()))
+      fleet.bus.push({road,stop:path[0],offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
     }
     for(const [kind,vehicles] of Object.entries(fleet)) {
       if(!vehicles.length) continue
@@ -168,28 +173,106 @@ export function createHighways(scene) {
       const mesh=new T.InstancedMesh(geometries.get(key),material,vehicles.length)
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
       mesh.frustumCulled=false
-      vehicles.forEach((v,i)=>mesh.setColorAt(i,paintColor.setHex(v.color)))
       scene.add(mesh)
       batches.push({mesh,vehicles})
     }
+    vehiclesInOrder=[...fleet.bus,...fleet.truck,...fleet.car]
     update(0,transit.lines)
+  }
+  function advance(v,dt,lines) {
+    const {road,route}=v
+    const enabled=route===undefined||lines[route]?.riders
+    if(!road.length) {
+      // A shared curb stop needs only a short boarding interval.
+      v.wait=(v.wait||0)-dt
+      if(v.visible&&(!enabled||v.wait<=0)) {
+        junctions.delete(v.stop)
+        v.visible=false
+        v.wait=6
+      } else if(enabled&&!v.visible&&v.wait<=0&&!junctions.has(v.stop)) {
+        junctions.add(v.stop)
+        v.visible=true
+        v.wait=2
+      }
+      return
+    }
+    if(!v.visible) {
+      if(!enabled) return
+      if(v.retry>0) {v.retry-=dt;return}
+      const start=Math.floor(v.offset*road.length)
+      for(let i=0;i<road.length;i++) {
+        const index=(start+i)%road.length
+        const {entry}=road[index]
+        if(lanes.has(entry)||lanes.has(road[(index+1)%road.length].entry)||junctions.has(road[index].tile)) continue
+        lanes.add(entry)
+        v.index=index
+        v.d=0
+        v.wait=0
+        v.visible=true
+        break
+      }
+      if(!v.visible) {v.retry=.5;return}
+    }
+    const segment=road[v.index],next=(v.index+1)%road.length
+    const exit=road[next].entry
+    if(!enabled) {
+      if(v.moving) {
+        junctions.delete(segment.tile)
+        lanes.delete(exit)
+      }
+      lanes.delete(segment.entry)
+      v.visible=v.moving=false
+      return
+    }
+    if(!v.moving) {
+      if(junctions.has(segment.tile)||lanes.has(exit)) {
+        v.wait+=dt
+        // Break a circular queue on very short, shared routes by letting
+        // one vehicle leave service and rejoin at an open stop later.
+        if(v.wait>10) {
+          lanes.delete(segment.entry)
+          v.visible=false
+          v.retry=2
+        }
+        return
+      }
+      junctions.add(segment.tile)
+      lanes.add(exit)
+      v.moving=true
+      v.wait=0
+    }
+    v.d+=dt*v.speed
+    if(v.d>=segment.length) {
+      junctions.delete(segment.tile)
+      lanes.delete(segment.entry)
+      v.moving=false
+      v.index=next
+      v.d=0
+    }
   }
   let latestLines
   function update(time,lines=latestLines) {
     latestLines=lines
+    const dt=Math.max(0,Math.min(.5,time-(lastTime??time)))
+    lastTime=time
+    for(const v of vehiclesInOrder) advance(v,dt,lines)
     for(const {mesh,vehicles} of batches) {
       let slot=0
       for(const v of vehicles) {
-        if(v.route!==undefined) {
-          if(!lines[v.route]?.riders) {v.slot=-1;continue}
-          if(v.slot!==slot) {
-            v.slot=slot
-            mesh.setColorAt(slot,paintColor.setHex(v.color))
-            mesh.instanceColor.needsUpdate=true
-          }
+        if(!v.visible) {v.slot=-1;continue}
+        if(v.slot!==slot) {
+          v.slot=slot
+          mesh.setColorAt(slot,paintColor.setHex(v.color))
+          mesh.instanceColor.needsUpdate=true
         }
-        const {road:{points,distance,length},offset,speed}=v
-        const d=(offset*length+time*speed)%length
+        if(!v.road.length) {
+          pose.position.set(v.stop.x*pitch,.20,v.stop.z*pitch)
+          pose.rotation.y=0
+          pose.updateMatrix()
+          mesh.setMatrixAt(slot++,pose.matrix)
+          continue
+        }
+        const {points,distance}=v.road[v.index],d=v.d
         let lo=0,hi=distance.length-1
         while(hi-lo>1) {
           const mid=(lo+hi)>>1
