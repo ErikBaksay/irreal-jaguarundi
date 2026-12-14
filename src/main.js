@@ -187,6 +187,8 @@ function panel() {
     button('style:'+i,name,i===(b.style||0)?'soft active':'soft')).join('')+'</div>'
   body+='<div class="finish"><label>Hull color <input type="color" id="paint" value="'+(b.paint||'#ffffff')+'"></label>'+
     button('copyPaint','Match type','soft')+button('clearPaint','Reset','soft')+'</div>'
+  body+='<div class="finish"><label>Lighting <input type="color" id="glow" value="'+(b.glow||'#82edff')+'"></label>'+
+    button('copyGlow','Match type','soft')+button('clearGlow','Reset','soft')+'</div>'
   body+='<div class="actions">'+tool('focus',Focus,'Zoom to module')+(b.type==='link'?'':tool('rotate',RotateCw,'Rotate module'))
   if(b.type!=='core') body+=tool('toggle',Power,b.off?'Enable':'Disable',b.off?'neg':'')+
     (d.power<0?tool('priority',Star,b.priority?'Normal priority':'Prioritize power',b.priority?'active':''):'')+tool('remove',Trash2,'Recycle','neg')
@@ -564,10 +566,15 @@ function act(action) {
     b.style=Number(t)
     finish()
   }
-  if(a==='clearPaint'||a==='copyPaint') {
-    if(a==='clearPaint') delete b.paint
-    else for(const other of s.blocks) if(other.type===b.type) other.paint=b.paint||'#ffffff'
-    finish(a==='clearPaint'?'Factory finish restored':'Matching modules repainted')
+  if(['clearPaint','copyPaint','clearGlow','copyGlow'].includes(a)) {
+    const key=a.endsWith('Glow')?'glow':'paint'
+    const reset=a.startsWith('clear')
+    if(reset) delete b[key]
+    else for(const other of s.blocks) if(other.type===b.type) {
+      if(b[key]) other[key]=b[key]
+      else delete other[key]
+    }
+    finish(reset?'Factory setting restored':'Matching modules updated')
   }
   if(a==='rotate'&&choice!=='link'&&b?.type!=='link') {
     if(choice) {
@@ -617,8 +624,8 @@ $('import').onchange=async e=>{
   }catch{modal('Invalid save','<p>Choose an Irreal Jaguarundi save exported from this game.</p>')}
 }
 $('panel').addEventListener('change',e=>{
-  if(e.target.id!=='paint'||!selected) return
-  selected.paint=e.target.value
+  if(!['paint','glow'].includes(e.target.id)||!selected) return
+  selected[e.target.id]=e.target.value
   finish()
 })
 document.addEventListener('click',e=>{
@@ -679,7 +686,7 @@ function loop(now) {
     n=sim.stats(s,net)
     hud(false)
     view.commuters(n.transit)
-    if(selected&&(selected.type==='forge'||previous.transit.riders!==n.transit.riders)&&document.activeElement?.id!=='paint') panel()
+    if(selected&&(selected.type==='forge'||previous.transit.riders!==n.transit.riders)&&!['paint','glow'].includes(document.activeElement?.id)) panel()
   }
   view.animate(s.time+fraction,dt)
 }

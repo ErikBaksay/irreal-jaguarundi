@@ -5,7 +5,7 @@ import {start,blueprint,placeDistrict,loadSave,block,network} from '../src/sim.j
 test('rotated districts keep internal bus lines, upgrades and operating settings',()=>{
   const s=start(true)
   const [core,home,,garden,port]=s.blocks
-  Object.assign(port,{level:3,paint:'#ff9900',route:2,priority:true})
+  Object.assign(port,{level:3,paint:'#ff9900',glow:'#82edff',route:2,priority:true})
   s.blocks.push(block('link',1,1))
   s.services=[['0,1','1,0']]
   const copy=blueprint(s,port,1)

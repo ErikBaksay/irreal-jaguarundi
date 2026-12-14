@@ -214,6 +214,17 @@ export function createView(canvas,actions) {
       const [type,tier,style]=design.split(':'),level=Number(tier)||1
       const dome=type==='glass'
       const m=batch(dome?canopy:model(type,low,level,Number(style)||0),dome?glass:hull,blocks.length,!dome)
+      // Each cached design has one batch. Grow its lighting buffer geometrically.
+      let lights
+      if(!dome&&type!=='bridge') {
+        lights=m.geometry.getAttribute('lighting')
+        if(!lights||lights.count<blocks.length) {
+          if(lights) m.geometry.dispose()
+          lights=new T.InstancedBufferAttribute(new Float32Array(4*T.MathUtils.ceilPowerOfTwo(blocks.length)),4)
+          m.geometry.setAttribute('lighting',lights)
+        }
+        lights.needsUpdate=true
+      }
       m.userData.blocks=blocks
       blocks.forEach((b,i)=>{
         dummy.scale.setScalar(dome?gardenScale(level):1)
@@ -222,6 +233,10 @@ export function createView(canvas,actions) {
           const tint=new T.Color(b.paint??0xffffff)
           if(!p.active.has(b)) tint.multiplyScalar(.16)
           m.setColorAt(i,tint)
+          if(lights) {
+            tint.set(b.glow??0)
+            lights.setXYZW(i,tint.r,tint.g,tint.b,p.active.has(b)?(b.glow?1:0):-1)
+          }
         }
       })
       if(type!=='bridge') targets.push(m)

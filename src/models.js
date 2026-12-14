@@ -43,17 +43,31 @@ class Hull {
 export function hullMaterial() {
   const m=new T.MeshPhongMaterial({vertexColors:true,shininess:48,specular:0x67696d})
   m.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute float finish; varying vec3 surface, localPos;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>','#include <begin_vertex>\n surface=vec3(uv,finish); localPos=position;')
+    shader.vertexShader=`#ifdef USE_INSTANCING_COLOR
+      attribute vec4 lighting;
+      #endif
+      varying vec4 vLighting;
+      attribute float finish; varying vec3 surface, localPos;\n`+shader.vertexShader.replace(
+      '#include <begin_vertex>',`#include <begin_vertex>
+      surface=vec3(uv,finish); localPos=position;
+      #ifdef USE_INSTANCING_COLOR
+        vLighting=lighting;
+      #else
+        vLighting=vec4(0.);
+      #endif
+      `)
     Object.assign(shader.uniforms,planet)
-    shader.fragmentShader='uniform vec3 nadir; uniform float horizon; varying vec3 surface, localPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='varying vec4 vLighting; uniform vec3 nadir; uniform float horizon; varying vec3 surface, localPos;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
       vec2 coord=surface.xy;
+      float powerOn=step(0.,vLighting.w);
+      float customGlow=max(0.,vLighting.w);
       if(surface.z>2.5) {
         float id=floor(coord.x*148.)+floor(localPos.y/.71)*163.;
         float lit=fract(sin(id*78.233)*4375.54);
         float pane=step(.2,fract(coord.x*148.))*step(.24,coord.y)*step(coord.y,.72);
-        totalEmissiveRadiance+=pane*lit*lit*mix(vec3(.28,.78,1.),vec3(1.,.64,.24),step(.42,fract(id*.218)))*1.48;
+        vec3 windowTint=mix(vec3(.28,.78,1.),vec3(1.,.64,.24),step(.42,fract(id*.218)));
+        totalEmissiveRadiance+=pane*lit*lit*mix(windowTint,vLighting.rgb,customGlow)*1.48*powerOn;
       } else if(surface.z>1.5) {
         vec2 f=coord*vec2(7.,16.);
         vec2 a=abs(fract(f)-.5)/max(fwidth(f),vec2(.001));
@@ -62,7 +76,8 @@ export function hullMaterial() {
         diffuseColor.rgb=blue+vec3(.055,.078,.115)*lines;
         totalEmissiveRadiance+=blue*.19;
       } else if(surface.z>.5) {
-        totalEmissiveRadiance+=diffuseColor.rgb*1.8;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vLighting.rgb,customGlow);
+        totalEmissiveRadiance+=diffuseColor.rgb*1.8*powerOn;
       } else {
         vec3 p=localPos*vec3(2.,3.6,2.);
         vec3 cell=floor(p+.5);

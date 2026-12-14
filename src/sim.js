@@ -323,6 +323,7 @@ export function loadSave(raw) {
     if((i?!types.includes(b.type):b.off)||![1,2,3].includes(b.level)||![0,1,2,3].includes(b.rot)||
       (b.style!==undefined&&(!canStyle(b.type)||!Number.isInteger(b.style)||!styles[b.style]))||
       (b.paint!==undefined&&(typeof b.paint!=='string'||!/^#[0-9a-f]{6}$/i.test(b.paint)))||
+      (b.glow!==undefined&&(typeof b.glow!=='string'||!/^#[0-9a-f]{6}$/i.test(b.glow)))||
       (b.route!==undefined&&(b.type!=='dock'||(b.route!=='balance'&&(!Number.isInteger(b.route)||!trades[b.route]))))||
       !Number.isSafeInteger(b.x)||!Number.isSafeInteger(b.z)||typeof b.priority!=='boolean'||typeof b.off!=='boolean')
       throw Error('Invalid module')
