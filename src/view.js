@@ -359,6 +359,7 @@ export function createView(canvas,actions) {
     e.preventDefault()
     dolly(Math.exp(clamp(e.deltaY*.0013,-.45,.45)))
   },{passive:false})
+  let lastHover
   function animate(time,dt) {
     if(tour) flyby(dt)
     const f=1-Math.exp(-dt*11)
@@ -383,6 +384,10 @@ export function createView(canvas,actions) {
     }
     orbitSky.update(time)
     fleet(time,quality)
+    if(lastHover!==hover) {
+      lastHover=hover
+      actions.highwayHover(hover)
+    }
     highways.update(time)
     meteors(time,quality)
     gates.update(time)
@@ -424,7 +429,7 @@ export function createView(canvas,actions) {
     }
     renderer.render(scene,camera)
   }
-  return {images,rebuild,animate,dolly,orbit,pan,frame,ready:orbitSky.ready,
+  return {images,rebuild,animate,highwayPreview:highways.preview,dolly,orbit,pan,frame,ready:orbitSky.ready,
     photograph,fly,stopTour,
     assemble(b) {
       assembly.start(b,model(b.type,low,b.level,b.style))

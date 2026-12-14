@@ -38,3 +38,22 @@ test('mixed traffic reroutes when a shortcut opens or loses power',()=>{
   roads.rebuild([],false)
   assert.equal(scene.children.length,0)
 })
+
+test('highway preview matches construction without changing the saved city',()=>{
+  const s=start(),before=structuredClone(s)
+  const forecast=stats({...s,lines:[['0,1','1,0']]})
+  const scene=new Scene(),roads=createHighways(scene)
+  roads.preview(forecast.transit.lines[0])
+  roads.update(1)
+  const path=scene.children[0].geometry.parameters.path
+  assert.deepEqual(path.getPoint(0).toArray(),[0,-1,7.6])
+  assert.deepEqual(path.getPoint(1).toArray(),[7.6,-1,0])
+  assert.deepEqual(s,before)
+  roads.preview(null)
+  assert.equal(scene.children.length,0)
+  assert.equal(highway(s,s.blocks[1],s.blocks[4]),undefined)
+  const actual=stats(s)
+  assert.equal(actual.beds,forecast.beds)
+  assert.equal(actual.cash,forecast.cash)
+  assert.deepEqual(actual.transit.lines,forecast.transit.lines)
+})

@@ -5,7 +5,7 @@ const colors={freight:0xffae42,passenger:0x50edff,express:0xe697ff}
 const speed={freight:1.55,passenger:2.4,express:4.1}
 const up=new T.Vector3(0,1,0)
 
-function route({a,b,kind,online,passenger,freight,traffic,excess},low) {
+function alignment(a,b) {
   const start=new T.Vector3(a.x*pitch,-1,a.z*pitch)
   const end=new T.Vector3(b.x*pitch,-1,b.z*pitch)
   const length=start.distanceTo(end)
@@ -15,7 +15,11 @@ function route({a,b,kind,online,passenger,freight,traffic,excess},low) {
   if(control.dot(normal)<0) normal.negate()
   control.addScaledVector(normal,2*Math.min(12,2+length*.22))
   control.y-=2*Math.min(4.5,1.15+length*.055)
-  const curve=new T.QuadraticBezierCurve3(start,control,end)
+  return new T.QuadraticBezierCurve3(start,control,end)
+}
+
+function route({a,b,kind,online,passenger,freight,traffic,excess},low) {
+  const curve=alignment(a,b)
   const distance=curve.getLength()
   const steps=Math.min(96,Math.ceil(distance/(low?4:2.5))*2)
   const trains=Math.min(Math.max(passenger&&freight?2:1,Math.ceil(traffic/2)),Math.floor(distance/3.6),low?3:5)
@@ -34,6 +38,19 @@ export function createHighways(scene) {
   const position=new T.Vector3(), tangent=new T.Vector3(), side=new T.Vector3()
   const offset=new T.Vector3(), basis=new T.Matrix4(), vertical=new T.Vector3()
   let active=[],cars
+
+  const guide=new T.Mesh(new T.BufferGeometry(),new T.MeshBasicMaterial({
+    transparent:true,opacity:.73,depthTest:false,depthWrite:false,toneMapped:false
+  }))
+  guide.renderOrder=10
+  function preview(line,valid=true) {
+    scene.remove(guide)
+    guide.geometry.dispose()
+    if(!line) return
+    guide.geometry=new T.TubeGeometry(alignment(line.a,line.b),64,.24,6,false)
+    guide.material.color.setHex(valid?colors[line.kind]:0xff4933)
+    scene.add(guide)
+  }
 
   function batch(material,count) {
     const mesh=new T.InstancedMesh(cube,material,count)
@@ -95,6 +112,7 @@ export function createHighways(scene) {
   }
 
   function update(time) {
+    if(guide.parent) guide.material.opacity=.68+.16*Math.sin(time*4)
     if(!active.length) return
     cars.count=0
     for(const {curve,distance,service,pace} of active) {
@@ -115,5 +133,5 @@ export function createHighways(scene) {
     cars.instanceMatrix.needsUpdate=true
     cars.instanceColor.needsUpdate=true
   }
-  return {rebuild,update}
+  return {rebuild,update,preview}
 }

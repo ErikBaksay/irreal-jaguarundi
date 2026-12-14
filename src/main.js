@@ -75,7 +75,8 @@ function begin(sandbox,station) {
   store('mode',name)
   speed=1
   fraction=page=rotation=0
-  choice=selected=preview=null
+  choice=selected=preview=origin=destination=null
+  view.highwayPreview(null)
   $('modal').close()
   update(true)
   view.choose(null,null,0)
@@ -136,7 +137,7 @@ function tray() {
 }
 function hint() {
   if(origin) {
-    $('hint').innerHTML='<div class="glass">Choose another module for the highway'+tool('cancel',X,'Cancel')+'</div>'
+    $('hint').innerHTML=destination?'':'<div class="glass">Choose another module for the highway'+tool('cancel',X,'Cancel')+'</div>'
     return
   }
   document.body.classList.toggle('placing',!!choice)
@@ -160,6 +161,7 @@ $('bar').addEventListener('pointerover',e=>{
 })
 $('bar').onpointerleave=()=>{preview=null;hint()}
 function panel() {
+  if(origin&&destination) return previewHighway(destination)
   const b=selected
   $('panel').hidden=!b
   if(!b) return
@@ -215,21 +217,47 @@ function roadMenu(b) {
     '<p>Linked extractors and foundries, or labs and biospheres, each gain 50% output and throughput. Spaceports boost housing and resorts by 50%. Habitats boost spaceport income. Freight from farms, mines or foundries adds one automatic shipment per port per cycle.</p>'+
     button('draw','Choose destination','primary'))
 }
-function select(b,type=null) {
-  const from=origin
-  origin=null
-  if(from&&b) {
-    select(from)
-    const error=lineError(s,from,b)
-    if(error) return notice(error)
-    destination=b
-    const proposal=plan(from,b)
-    modal('Build '+proposal.kind+' highway',line(stopName(from),stopName(b))+
-      line('Construction',s.sandbox?'Free':cost(proposal))+line('Power',proposal.power+' MW')+
-      (n.power-n.load<proposal.power||!n.active.has(from)||!n.active.has(b)?'<p class="neg">The route will start offline.</p>':'')+
-      '<div class="actions">'+button('close','Cancel','soft')+button('connect','Build highway','primary')+'</div>')
-    return
+function highwayHover(b) {
+  if(!origin||destination) return
+  if(!b?.type||b===origin) {
+    view.highwayPreview(null)
+    return hint()
   }
+  const route=plan(origin,b)
+  const offline=!n.active.has(origin)||!n.active.has(b)||n.load+route.power>n.power
+  const error=lineError(s,origin,b)||sim.afford(s,route)||(offline?'Starts offline':'')
+  view.highwayPreview(route,!error)
+  $('hint').innerHTML='<div class="glass">'+modules[b.type].name+
+    (s.sandbox?'':cost(route))+value('power',route.power+' MW')+
+    (error?'<span class="neg">'+error+'</span>':'')+tool('cancel',X,'Cancel')+'</div>'
+}
+function previewHighway(b) {
+  const error=lineError(s,origin,b)
+  if(error) return notice(error)
+  destination=b
+  const pair=[origin,b].map(stop=>sim.key(stop.x,stop.z))
+  const projected=sim.stats({...s,lines:[...(s.lines||[]),pair]},net)
+  const route=projected.transit.lines.at(-1)
+  view.highwayPreview(route,route.online&&!sim.afford(s,route))
+  const gains=['cash','beds','food','ore','alloy','science'].map(k=>{
+    const change=projected[k]-n[k]
+    return change?line(k==='beds'?'Housing':resources[k][1]+' / cy',signed(change)):''
+  }).join('')
+  const capacity=projected.transit.ports.size-n.transit.ports.size
+  $('panel').hidden=false
+  $('panel').innerHTML=heading('Plan highway','cancel')+
+    '<p>'+stopName(origin)+' → '+stopName(b)+'</p>'+
+    line('Construction',s.sandbox?'Free':cost(route))+line('Power',route.power+' MW')+
+    (route.online?line('Traffic',route.passenger+' passenger · '+route.freight+' freight')+gains+
+      (capacity?line('Shipments / cy',signed(capacity)):''):'<p class="neg">The route will start offline.</p>')+
+    (sim.afford(s,route)?'<p class="neg">'+sim.afford(s,route)+'</p>':'')+
+    '<p>Tap another module to compare routes.</p>'+button('connect','Build highway','primary')
+  hint()
+}
+function select(b,type=null) {
+  if(origin&&b) return previewHighway(b)
+  origin=destination=null
+  view.highwayPreview(null)
   if(!type) pinned=false
   choice=type
   selected=b
@@ -498,6 +526,7 @@ function act(action) {
   }
   if(a==='traffic') trafficReport()
   if(a==='inspectLine') {
+    select(null)
     const stop=n.transit.lines[Number(t)].a
     dialog.close()
     select(stop)
@@ -513,8 +542,11 @@ function act(action) {
   }
   if(a==='connect') {
     dialog.close()
-    const err=sim.highway(s,b,destination)
+    const from=origin
+    const err=sim.highway(s,from,destination)
     if(err) return notice(err)
+    origin=destination=null
+    select(from)
     finish('Highway constructed')
   }
   if(a==='cut') {
@@ -651,7 +683,7 @@ $('tools').innerHTML='<div class="stack glass">'+tool('station',ChartNoAxesCombi
   tool('tech',FlaskConical,'Technology')+tool('tour',Camera,'Cinematic flyover')+'</div><div class="stack glass">'+tool('in',Plus,'Zoom in','desktop')+tool('out',Minus,'Zoom out','desktop')+
   '<hr class="desktop">'+tool('left',RotateCcw,'Orbit left')+tool('right',RotateCw,'Orbit right')+tool('frame',Crosshair,'Frame station')+'</div>'
 try {
-  view=createView($('space'),{site,select,manual:()=>cameraControls(false)})
+  view=createView($('space'),{site,select,highwayHover,manual:()=>cameraControls(false)})
   view.setQuality(quality)
   begin(read('mode')==='sandbox')
   $('hud').hidden=true
