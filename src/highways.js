@@ -1,22 +1,31 @@
 import * as T from 'three'
+import {planet} from './orbit.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {pitch,canopyGeometry,hoverDrive,hoverHeight} from './models.js'
 
-const lane=.74, paint=0xffffff, glass=0x10253c, graphite=0x0b111c, trim=0x90a7bf
-const colors=[0xf1f6ff,0xd13634,0x3277ea,0xebb144,0x98a6bb,0x26c4af,0xe9f0f8]
+const lane=.74, paint=0xffffff, glass=0x10151c, graphite=0x0b111c, trim=0x919aa5
+const colors=[0xfafafa,0xb7bdc4,0xe2e5e9,0x939ba6,0xf5f7fa]
 const V=T.Vector3
 
 // Keep the glass, lift pods and illuminated trim independent of fleet colors.
-function vehicleMaterial() {
-  const mat=new T.MeshPhongMaterial({vertexColors:true,shininess:85,specular:0x7087aa})
+export function vehicleMaterial() {
+  const mat=new T.MeshPhongMaterial({vertexColors:true,shininess:110,specular:0xbac3cb})
   mat.onBeforeCompile=shader=>{
-    shader.vertexShader='attribute float panel; varying float lit;\n'+shader.vertexShader.replace(
+    Object.assign(shader.uniforms,planet)
+    shader.vertexShader='attribute float finish; varying float lit;\n'+shader.vertexShader.replace(
       '#include <color_vertex>',`#include <color_vertex>
-      if(panel>0.5) vColor.rgb=color.rgb;
-      lit=step(1.5,panel);`)
-    shader.fragmentShader='varying float lit;\n'+shader.fragmentShader.replace(
+      if(finish>0.5) vColor.rgb=color.rgb;
+      lit=1.0-step(.5,abs(finish-1.0));`)
+    shader.fragmentShader='uniform vec3 nadir; uniform float horizon; varying float lit;\n'+shader.fragmentShader.replace(
       '#include <color_fragment>',`#include <color_fragment>
-      totalEmissiveRadiance+=diffuseColor.rgb*(lit*2.8+.06);`)
+      totalEmissiveRadiance+=diffuseColor.rgb*(lit*2.1+.06);`)
+      .replace('#include <opaque_fragment>',`
+        vec3 eye=normalize(vViewPosition);
+        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        float sky=horizon-dot(ray,nadir);
+        float rim=pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+        outgoingLight+=vec3(.75,.85,1.)*(.18*rim+.34*exp(-abs(sky)*24.)+.055*(1.-smoothstep(-.1,.1,sky)));
+        #include <opaque_fragment>`)
   }
   return mat
 }
@@ -32,7 +41,7 @@ function vehicleGeometry(kind,low) {
     color.setHex(c)
     for(let i=0;i<attrs.position.count;i++) {
       rgb.push(color.r,color.g,color.b)
-      panel.push(lit?2:c===paint?0:1)
+      panel.push(lit?1:c===paint?0:2)
     }
     if(g.index) for(const i of g.index.array) index.push(start+i)
     else for(let i=0;i<attrs.position.count;i++) index.push(start+i)
@@ -50,25 +59,23 @@ function vehicleGeometry(kind,low) {
     box(glass,0,.424,0,length-.023,.31,w-.024,.08)
     box(paint,0,.594,0,length-.034,.085,w,.04)
     box(trim,-.31,.655,0,.64,.06,.42)
-    box(0xffbf55,length/2,.526,0,.013,.046,.33,0,true)
+    box(0xf4fcff,length/2,.526,0,.013,.046,.33,0,true)
     for(const s of [-1,1]) for(let i=-2;i<=2;i++)
       box(trim,i*.412,.43,s*w/2,.024,.285,.022)
   } else {
     box(glass,.675,.408,0,.578,.264,w-.034,.062)
     box(paint,.66,.54,0,.58,.066,w,.033)
-    box(0xc5d2dd,-.32,.497,0,1.30,.48,w,.045)
+    box(0xd3d7dd,-.32,.497,0,1.30,.48,w,.045)
     for(const s of [-1,1]) {
       box(paint,-.32,.48,s*w/2,1.24,.148,.017)
-      if(!low) for(let j=0;j<7;j++) box(trim,-.84+j*.17,.49,s*w/2,.026,.394,.021)
+      if(!low) for(const x of [-.88,.24]) box(trim,x,.49,s*w/2,.014,.394,.021)
     }
   }
-  for(const s of [-1,1]) {
-    box(0xc7f6ff,length/2,.236,s*w*.326,.026,.045,w*.22,0,true)
-    box(0xff2318,-length/2,.232,s*w*.295,.026,.048,w*.31,0,true)
-  }
+  box(0xf4fcff,length/2,.236,0,.026,.026,w*.82,0,true)
+  box(0xff2722,-length/2,.232,0,.026,.023,w*.84,0,true)
   hoverDrive(length,w,low,part)
   const g=new T.BufferGeometry()
-  for(const [name,data,size] of [['position',pos,3],['normal',norm,3],['color',rgb,3],['panel',panel,1]])
+  for(const [name,data,size] of [['position',pos,3],['normal',norm,3],['color',rgb,3],['finish',panel,1]])
     g.setAttribute(name,new T.Float32BufferAttribute(data,size))
   g.setIndex(index)
   return g
@@ -159,7 +166,7 @@ export function createHighways(scene) {
       if(!line.path.length) continue
       const path=line.path
       const road=path.length===1?[]:track(path.concat(path.slice(1,-1).reverse()))
-      fleet[line.freight?'truck':'bus'].push({road,stop:path[0],offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
+      fleet[line.freight?'truck':'bus'].push({road,stop:path[0],offset:(.34+route*.618)%1,speed:2.86,color:colors[route%colors.length],route})
     }
     for(const [kind,vehicles] of Object.entries(fleet)) {
       if(!vehicles.length) continue

@@ -137,13 +137,13 @@ export function hoverDrive(length,width,low,part) {
     }
     pod(black,.114,.119,.149)
     pod(silver,.169,.034,.151)
-    pod(0x35dfff,.112,.026,.153,true)
+    pod(0xe4f6ff,.112,.016,.153,true)
     for(const dir of [-1,1]) {
       const x=dir*length*.286,dz=z-side*(dir>0?.056:.014)
       if(!low) part(new T.CylinderGeometry(.102,.085,.068,segments).translate(x,.065,dz),steel)
-      part(new T.CylinderGeometry(.076,.056,.038,segments).translate(x,.033,dz),ice,true)
+      part(new T.CylinderGeometry(.076,.056,.038,segments).translate(x,.033,dz),0xd3edff,true)
     }
-    part(new T.CylinderGeometry(.052,.038,.06,segments).rotateZ(pi/2).translate(-length*.48,.114,z),0x51bdff,true)
+    part(new T.CylinderGeometry(.052,.038,.06,segments).rotateZ(pi/2).translate(-length*.48,.114,z),0xd3edff,true)
   }
 }
 
@@ -512,7 +512,7 @@ export function model(type,low=false,level=1,style=0) {
     for(const s of [-1,1]) {
       box(pearl,-.22,0,s*.55,.49,.095,.94,-s*.72)
       rounded(steel,-.68,.08,.39*s,.9,.31,.26,.08)
-      box(gold,-.36,.08,.39*s,.13,.32,.27)
+      box(silver,-.36,.08,.39*s,.13,.32,.27)
       beam(white,[-.6,.1,.26*s],[-.89,.5,.35*s],.067)
       box(ice,-1.15,.077,.39*s,.064,.19,.172,0,0,1)
     }
@@ -674,21 +674,21 @@ export function model(type,low=false,level=1,style=0) {
   function vehicle(kind) {
     const truck=kind==='truck',van=kind==='van'
     const length=truck?1.58:van?1.43:1.16,w=truck?.586:van?.56:.51
-    const end=length/2,paint=truck?orange:van?ice:white
+    const end=length/2,paint=truck?0xa9b0ba:van?0xe1e4e9:0xfafafa
     rounded(black,0,.135,0,length,.14,w,.05)
     rounded(paint,0,.206,0,length-.018,.155,w,.062)
     if(truck) {
-      rounded(glass,.48,.352,0,.49,.204,.54,.07)
+      rounded(0x10151c,.48,.352,0,.49,.204,.54,.07)
       rounded(pearl,.46,.467,0,.46,.068,.56,.028)
-      rounded(steel,-.283,.385,0,.947,.343,.575,.038)
-      for(let j=0;j<5;j++) box(gold,-.681+j*.2,.383,0,.04,.36,.594)
+      rounded(0xd3d7dd,-.283,.385,0,.947,.343,.575,.038)
+      if(!low) for(const x of [-.68,.11]) box(silver,x,.383,0,.014,.35,.582)
     } else if(van) {
-      rounded(glass,-.055,.365,0,1.24,.24,w-.048,.074)
+      rounded(0x10151c,-.055,.365,0,1.24,.24,w-.048,.074)
       rounded(pearl,-.093,.484,0,1.1,.06,w-.084,.026)
       for(const x of [-.38,-.04,.3]) box(steel,x,.378,0,.038,.203,w-.034)
-    } else mesh.add(canopyGeometry(low,w),glass,0,0,0)
-    box(ice,end-.005,.202,0,.019,.032,w*.8,0,0,1)
-    box(0xff3022,-end+.005,.206,0,.019,.039,w*.82,0,0,1)
+    } else mesh.add(canopyGeometry(low,w),0x10151c,0,0,0)
+    box(0xf4fcff,end-.005,.202,0,.019,.024,w*.8,0,0,1)
+    box(0xff3022,-end+.005,.206,0,.019,.022,w*.82,0,0,1)
     hoverDrive(length,w,low,(g,c,lit)=>mesh.add(g,c,0,0,0,1,1,1,0,0,lit?1:0))
   }
   function collector() {

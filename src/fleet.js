@@ -3,7 +3,7 @@ import * as T from 'three'
 // Local +X is forward. Each section can narrow and sweep toward its bow.
 function hull(kind,material) {
   const positions=[], colors=[]
-  const white=0xe1e8ed, steel=0x718496, dark=0x203047, glass=0x17648b, stripe=0xef672a
+  const white=0xe1e8ed, steel=0x919aa5, dark=0x242931, glass=0x111923, stripe=0xb6bcc4
   const box=new T.BoxGeometry().toNonIndexed()
   function section(color,x,y,z,length,height,width,taper=1,sweep=0) {
     const p=box.attributes.position, tint=new T.Color(color)
@@ -78,7 +78,7 @@ function wake(radius,direction,spread,material) {
 }
 
 export function createFleet(scene,glow) {
-  const paint=new T.MeshStandardMaterial({vertexColors:true,metalness:.34,roughness:.48})
+  const paint=new T.MeshStandardMaterial({vertexColors:true,metalness:.4,roughness:.29})
   const additive={blending:T.AdditiveBlending,transparent:true,depthWrite:false}
   const ion=new T.MeshBasicMaterial({...additive,vertexColors:true,side:T.DoubleSide})
   ion.forceSinglePass=true

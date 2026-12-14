@@ -3,7 +3,7 @@ import {model, pitch, hullMaterial, gardenScale, hoverHeight} from './models.js'
 import {key, types, dirs, rotateDistrict} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
-import {createHighways} from './highways.js'
+import {createHighways,vehicleMaterial} from './highways.js'
 import {createAssembly} from './assembly.js'
 import {createGates} from './gate.js'
 import {createMeteors} from './meteor.js'
@@ -30,7 +30,7 @@ function flareTexture() {
 const canopy=new T.SphereGeometry(1.97,32,16,0,pi*2,0,pi/2)
 canopy.scale(1,.89,1).translate(0,.29,0)
 const glass=new T.MeshPhongMaterial({color:0x33a3be,transparent:true,opacity:.52,shininess:32,specular:0xffffff})
-const hull=hullMaterial()
+const hull=hullMaterial(),vehicleFinish=vehicleMaterial()
 function thumbnails(renderer) {
   const scene=new T.Scene()
   lighting(scene)
@@ -248,7 +248,7 @@ export function createView(canvas,actions) {
       traffic[cargo?'truck':i%3?'cart':'van'].push({...r,phase:i*.354})
     })
     carts=Object.entries(traffic).filter(([,list])=>list.length).map(([type,list])=>{
-      const mesh=batch(model(type,low),hull,list.length,false)
+      const mesh=batch(model(type,low),vehicleFinish,list.length,false)
       mesh.frustumCulled=false
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
       return {mesh,list,speed:type==='truck'?.14:type==='van'?.17:.21}
