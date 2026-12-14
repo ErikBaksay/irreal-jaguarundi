@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {model,pitch} from '../src/models.js'
+import {model,pitch,hoverHeight} from '../src/models.js'
 import {types,canStyle,styles,start,loadSave} from '../src/sim.js'
 
 for(const type of types.filter(t=>t!=='link')) {
@@ -41,4 +41,18 @@ test('residential architecture survives saves and has distinct silhouettes',()=>
   assert.equal(silhouettes.size,styles.length)
   b.style=styles.length
   assert.throws(()=>loadSave(JSON.stringify(city)),/Invalid module/)
+})
+
+test('bridge fleet floats above the raised couplers throughout its hover cycle',()=>{
+  for(const low of [false,true]) {
+    const bridge=model('bridge',low)
+    bridge.computeBoundingBox()
+    for(const kind of ['cart','van','truck']) {
+      const g=model(kind,low)
+      g.computeBoundingBox()
+      const y=g.boundingBox.min.y+.07
+      assert.ok(y+hoverHeight(0,.75)>bridge.boundingBox.max.y)
+      assert.ok(hoverHeight(0,.25)>hoverHeight(0,.75))
+    }
+  }
 })

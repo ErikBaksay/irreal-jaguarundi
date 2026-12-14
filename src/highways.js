@@ -1,12 +1,12 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {pitch} from './models.js'
+import {pitch,canopyGeometry,hoverDrive,hoverHeight} from './models.js'
 
-const lane=.74, paint=0xffffff, glass=0x10253c, tire=0x0b111c, trim=0x90a7bf
+const lane=.74, paint=0xffffff, glass=0x10253c, graphite=0x0b111c, trim=0x90a7bf
 const colors=[0xf1f6ff,0xd13634,0x3277ea,0xebb144,0x98a6bb,0x26c4af,0xe9f0f8]
 const V=T.Vector3
 
-// Keep the glass, wheels and illuminated trim independent of fleet colors.
+// Keep the glass, lift pods and illuminated trim independent of fleet colors.
 function vehicleMaterial() {
   const mat=new T.MeshPhongMaterial({vertexColors:true,shininess:85,specular:0x7087aa})
   mat.onBeforeCompile=shader=>{
@@ -41,12 +41,11 @@ function vehicleGeometry(kind,low) {
     const g=r&&!low?new RoundedBoxGeometry(l,h,d,1,r):new T.BoxGeometry(l,h,d)
     part(g.translate(x,y,z),c,lit)
   }
-  box(tire,0,.098,0,length*.96,.094,w*.95)
+  box(graphite,0,.098,0,length*.96,.094,w*.95)
   box(paint,0,.204,0,length,.2,w,.066)
   if(car) {
-    box(glass,-.055,.33,0,.74,.19,w-.06,.09)
-    box(paint,-.095,.416,0,.39,.042,w-.14,.02)
-    box(tire,length/2,.165,0,.01,.054,w*.55)
+    part(canopyGeometry(low,w),glass)
+    box(graphite,length/2,.165,0,.01,.054,w*.55)
   } else if(bus) {
     box(glass,0,.424,0,length-.023,.31,w-.024,.08)
     box(paint,0,.594,0,length-.034,.085,w,.04)
@@ -66,12 +65,8 @@ function vehicleGeometry(kind,low) {
   for(const s of [-1,1]) {
     box(0xc7f6ff,length/2,.236,s*w*.326,.026,.045,w*.22,0,true)
     box(0xff2318,-length/2,.232,s*w*.295,.026,.048,w*.31,0,true)
-    for(const x of (truck?[-.71,-.405,.68]:[-length*.31,length*.31])) {
-      const r=car?.098:.124
-      part(new T.CylinderGeometry(r,r,.073,low?6:12).rotateX(Math.PI/2).translate(x,r,s*(w/2-.021)),tire)
-      if(!low) part(new T.CylinderGeometry(r*.58,r*.58,.017,10).rotateX(Math.PI/2).translate(x,r,s*(w/2+.019)),trim)
-    }
   }
+  hoverDrive(length,w,low,part)
   const g=new T.BufferGeometry()
   for(const [name,data,size] of [['position',pos,3],['normal',norm,3],['color',rgb,3],['panel',panel,1]])
     g.setAttribute(name,new T.Float32BufferAttribute(data,size))
@@ -267,7 +262,7 @@ export function createHighways(scene) {
           mesh.instanceColor.needsUpdate=true
         }
         if(!v.road.length) {
-          pose.position.set(v.stop.x*pitch,.20,v.stop.z*pitch)
+          pose.position.set(v.stop.x*pitch,.20+hoverHeight(time,v.offset),v.stop.z*pitch)
           pose.rotation.y=0
           pose.updateMatrix()
           mesh.setMatrixAt(slot++,pose.matrix)
@@ -282,6 +277,7 @@ export function createHighways(scene) {
         }
         const a=points[lo],b=points[hi]
         pose.position.lerpVectors(a,b,(d-distance[lo])/(distance[hi]-distance[lo]))
+        pose.position.y+=hoverHeight(time,v.offset)
         pose.rotation.y=Math.atan2(a.z-b.z,b.x-a.x)
         pose.updateMatrix()
         mesh.setMatrixAt(slot++,pose.matrix)

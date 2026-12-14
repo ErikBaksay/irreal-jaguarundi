@@ -105,6 +105,50 @@ export function hullMaterial() {
 }
 
 export const gardenScale=level=>1+.19*(level-1)
+// A continuous teardrop canopy with a swept windshield and recessed tail.
+export function canopyGeometry(low,w) {
+  const g=new T.SphereGeometry(1,low?10:20,low?6:10)
+  const p=g.attributes.position
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i),y=p.getY(i)
+    p.setXYZ(i,x*.495-.025-y*.094,.257+y*.193,p.getZ(i)*(w*.49)*(1-.18*x))
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+// Longitudinal lift pods taper into the nose. Both fleets bake these parts
+// into their existing instanced meshes, including the underside emitters.
+export function hoverDrive(length,width,low,part) {
+  const segments=low?6:12
+  for(const side of [-1,1]) {
+    const z=side*(width/2+.022)
+    function pod(c,y,h,d,lit=false) {
+      const g=new T.BoxGeometry(length*.9,h,d,2)
+      const pos=g.attributes.position
+      for(let i=0;i<pos.count;i++) {
+        const t=pos.getX(i)/length
+        const tip=Math.max(0,t/.45)
+        pos.setXYZ(i,pos.getX(i)-length*.025,y+pos.getY(i)*(1-.55*tip)+.048*tip,
+          z+pos.getZ(i)*(1-.56*tip)-side*.074*tip)
+      }
+      g.computeVertexNormals()
+      part(g,c,lit)
+    }
+    pod(black,.114,.119,.149)
+    pod(silver,.169,.034,.151)
+    pod(0x35dfff,.112,.026,.153,true)
+    for(const dir of [-1,1]) {
+      const x=dir*length*.286,dz=z-side*(dir>0?.056:.014)
+      if(!low) part(new T.CylinderGeometry(.102,.085,.068,segments).translate(x,.065,dz),steel)
+      part(new T.CylinderGeometry(.076,.056,.038,segments).translate(x,.033,dz),ice,true)
+    }
+    part(new T.CylinderGeometry(.052,.038,.06,segments).rotateZ(pi/2).translate(-length*.48,.114,z),0x51bdff,true)
+  }
+}
+
+export const hoverHeight=(time,phase)=>.23+.039*Math.sin(time*2.7+phase*tau)
+
 export function model(type,low=false,level=1,style=0) {
   const extra=level-1
   const id=type+low+level+':'+style
@@ -499,11 +543,13 @@ export function model(type,low=false,level=1,style=0) {
     box(steel,0,-.33,0,pitch,.52,.79)
     box(black,0,-.52,0,pitch,.59,.61)
     box(pearl,0,-.095,0,pitch,.18,.63)
+    box(glass,0,.014,0,pitch,.055,.59)
+    for(const side of [-1,1]) box(ice,0,.045,side*.206,pitch,.014,.026,0,0,1)
     if(!low) for(let i=-6;i<=6;i++) {
       const x=i*.58
-      box(steel,x,.006,0,.558,.034,.385)
-      box(silver,x,.028,0,.48,.024,.29)
-      box(i%3?white:warm,x,.047,0,.29,.018,.048,0,0,1)
+      box(steel,x,.044,0,.42,.009,.316)
+      box(silver,x,.05,0,.32,.009,.22)
+      box(i%3?ice:white,x,.058,0,.2,.01,.046,0,0,1)
     }
     for(const s of [-1,1]) {
       box(silver,0,-.56,s*.42,pitch,.085,.085)
@@ -523,12 +569,12 @@ export function model(type,low=false,level=1,style=0) {
   }
   function highway() {
     // The mask follows grid order (+X, +Z, -X, -Z). Each arm ends exactly
-    // halfway to its neighbor, including the painted shoulders and rails.
-    const edge=pitch/4,asphalt=0x202935,accent=[warm,ice,0x94ffce][extra]
+    // halfway to its neighbor, including the induction strips and rails.
+    const edge=pitch/4,deckColor=0x121f32,accent=[warm,ice,0x94ffce][extra]
     const straight=style===5||style===10
     base(1.84)
     box(steel,0,-.17,0,edge*2,.53,edge*2)
-    box(asphalt,0,.15,0,edge*2,.1,edge*2)
+    box(deckColor,0,.15,0,edge*2,.1,edge*2)
     for(let i=0;i<4;i++) {
       const a=(1-i)*pi/2,s=Math.sin(a),t=Math.cos(a)
       const part=(c,x,y,z,w,h,d,k=0)=>box(c,x*t+z*s,y,z*t-x*s,w,h,d,a,0,k)
@@ -549,11 +595,17 @@ export function model(type,low=false,level=1,style=0) {
       }
       const middle=edge*1.5
       part(steel,0,-.17,middle,edge*2,.53,edge)
-      part(asphalt,0,.15,middle,edge*2,.1,edge)
+      part(deckColor,0,.15,middle,edge*2,.1,edge)
       for(const sign of [-1,1]) {
         part(pearl,sign*1.79,.265,middle,.22,.23,edge)
         part(accent,sign*1.79,.39,middle,.06,.025,edge,1)
-        part(white,sign*1.48,.207,middle,.052,.014,edge)
+        // Extend the field through straight tiles, leaving junctions open.
+        const span=straight?edge*2:edge,center=straight?edge:middle
+        part(glass,sign*.74,.207,center,.68,.014,span)
+        for(const rail of [-1,1])
+          part(accent,sign*.74+rail*.275,.219,center,.031,.012,span,1)
+        if(!low) for(let j=0;j<(straight?8:4);j++)
+          part(silver,sign*.74,.218,center-span/2+(j+.5)*edge/4,.34,.008,.052)
         if(extra) {
           part(silver,sign*1.78,-.31,middle,.28,.34,edge)
           part(accent,sign*1.88,-.08,middle,.065,.09,edge,1)
@@ -562,9 +614,7 @@ export function model(type,low=false,level=1,style=0) {
         if(!low) for(let j=0;j<3;j++)
           part(steel,sign*1.79,.3,edge+(j+.5)*edge/3,.225,.26,.115)
       }
-      for(let j=straight?-2:0;j<2;j++)
-        part(warm,0,.208,edge+(j+.5)*edge/2,.055,.016,.54)
-      if(!straight) part(white,-.74,.207,2.06,1.15,.014,.078)
+      if(!straight) part(accent,0,.21,1.68,.22,.02,.05,1)
       if(extra===2) {
         for(const sign of [-1,1]) {
           part(silver,sign*1.79,1.03,2.52,.115,1.52,.16)
@@ -574,7 +624,7 @@ export function model(type,low=false,level=1,style=0) {
         part(pearl,0,1.99,2.52,3.8,.09,.29)
       }
     }
-    if(!style) {
+    if(!straight) {
       ring(silver,1.18,.21,.05,.016)
       ring(accent,.91,.21,.08,.016,1)
     }
@@ -590,22 +640,14 @@ export function model(type,low=false,level=1,style=0) {
       rounded(pearl,.46,.467,0,.46,.068,.56,.028)
       rounded(steel,-.283,.385,0,.947,.343,.575,.038)
       for(let j=0;j<5;j++) box(gold,-.681+j*.2,.383,0,.04,.36,.594)
-    } else {
-      rounded(glass,-.055,van?.365:.315,0,van?1.24:.716,van?.24:.163,w-.048,.074)
-      rounded(pearl,-.093,van?.484:.387,0,van?1.1:.51,.06,w-.084,.026)
-      if(van) for(const x of [-.38,-.04,.3]) box(steel,x,.378,0,.038,.203,w-.034)
-    }
+    } else if(van) {
+      rounded(glass,-.055,.365,0,1.24,.24,w-.048,.074)
+      rounded(pearl,-.093,.484,0,1.1,.06,w-.084,.026)
+      for(const x of [-.38,-.04,.3]) box(steel,x,.378,0,.038,.203,w-.034)
+    } else mesh.add(canopyGeometry(low,w),glass,0,0,0)
     box(ice,end-.005,.202,0,.019,.032,w*.8,0,0,1)
     box(0xff3022,-end+.005,.206,0,.019,.039,w*.82,0,0,1)
-    const tire=new T.CylinderGeometry(.098,.098,.061,low?6:12)
-    const hub=new T.CylinderGeometry(.059,.059,.064,low?6:10)
-    for(const sign of [-1,1]) {
-      box(steel,0,.135,sign*w/2,length*.64,.034,.014)
-      for(const x of truck?[-.59,-.378,.56]:[-end+.212,end-.212]) {
-        mesh.add(tire,black,x,.128,sign*(w/2-.022),1,1,1,0,pi/2)
-        if(!low) mesh.add(hub,silver,x,.128,sign*(w/2-.022),1,1,1,0,pi/2)
-      }
-    }
+    hoverDrive(length,w,low,(g,c,lit)=>mesh.add(g,c,0,0,0,1,1,1,0,0,lit?1:0))
   }
   function collector() {
     for(const s of [-1,1]) {

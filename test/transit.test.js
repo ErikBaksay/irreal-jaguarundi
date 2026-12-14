@@ -51,7 +51,15 @@ test('Meridian buses reroute around closures and all vehicle transforms stay fin
     assert.equal(scene.children.length,3)
     for(const time of [0,1,7,23,101]) {
       roads.update(time)
-      for(const mesh of scene.children) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite))
+      for(const mesh of scene.children) {
+        assert.ok(mesh.instanceMatrix.array.every(Number.isFinite))
+        mesh.geometry.computeBoundingBox()
+        const {min,max}=mesh.geometry.boundingBox
+        for(let i=0;i<mesh.count;i++) {
+          const y=mesh.instanceMatrix.array[i*16+13]
+          assert.ok(y+min.y>.225 && y+max.y<1.765)
+        }
+      }
     }
     roads.update(105,[])
     assert.equal(scene.children.at(-1).count,0)

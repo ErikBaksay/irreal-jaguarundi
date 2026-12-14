@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {model, pitch, hullMaterial, gardenScale} from './models.js'
+import {model, pitch, hullMaterial, gardenScale, hoverHeight} from './models.js'
 import {key, types, dirs, rotateDistrict} from './sim.js'
 import {createOrbit,sunlight} from './orbit.js'
 import {createFleet} from './fleet.js'
@@ -420,7 +420,7 @@ export function createView(canvas,actions) {
       for(let i=0;i<list.length;i++) {
         const r=list[i],u=(time*speed+r.phase)%2
         const d=(.5-Math.abs(1-u))*.86
-        instance(mesh,i,(r.x+(r.rot?0:d))*pitch,.032,(r.z+(r.rot?d:0))*pitch,(u>1?pi:0)-r.rot*pi/2)
+        instance(mesh,i,(r.x+(r.rot?0:d))*pitch,.07+hoverHeight(time,r.phase),(r.z+(r.rot?d:0))*pitch,(u>1?pi:0)-r.rot*pi/2)
       }
       mesh.instanceMatrix.needsUpdate=true
     }
