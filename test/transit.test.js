@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene} from 'three'
-import {block,start,stats,network,loadSave,recycle,upgrade,tick} from '../src/sim.js'
+import {block,start,stats,network,loadSave,recycle,upgrade,tick,rankService} from '../src/sim.js'
 import {addService} from '../src/transit.js'
 import {createHighways} from '../src/highways.js'
 import {meridian} from '../src/meridian.js'
@@ -115,7 +115,13 @@ test('truck priority shares capacity with buses and increases port departures',(
   assert.equal(addService(s,net,home,dock),undefined)
   assert.equal(addService(s,net,mine,dock),undefined)
   assert.equal(stats(s).transit.lines[1].reason,'Road full')
-  s.services.reverse()
+  const services=rankService(s,1,0)
+  const preview=stats({...s,services},net).transit
+  assert.equal(preview.shipments,1)
+  assert.equal(preview.riders,6)
+  assert.equal(stats(s).transit.shipments,0)
+  assert.deepEqual(rankService({services},0,1),s.services)
+  s.services=services
   const t=stats(s).transit
   assert.equal(t.riders,6)
   assert.equal(t.loads.get(road),12)

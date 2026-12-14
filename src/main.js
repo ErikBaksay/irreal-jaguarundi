@@ -207,6 +207,37 @@ function trafficReport() {
       (l.detour?' · Detour':'')+'<br><small>'+stopName(l.a)+' → '+stopName(l.b)+'</small></span>'+icon(ChevronRight),'rowBtn')).join('')+
     '<p>Start a bus or truck line</p>'+s.blocks.map((b,i)=>isHome(b)||isProducer(b)?button('newLine:'+i,stopName(b)+icon(ChevronRight),'rowBtn'):'').join(''))
 }
+function priorityPlanner(from) {
+  const lines=n.transit.lines,l=lines[from]
+  modal('Dispatch priority','<p>'+stopName(l.a)+' → '+stopName(l.b)+'</p>'+
+    '<label>New position · 1 goes first<select id="rank">'+lines.map((_,i)=>
+      '<option value="'+i+'">'+(i+1)+(i===from?' · Current':'')+'</option>').join('')+'</select></label>'+
+    '<div id="forecast" aria-live="polite"></div>'+
+    button('manage:'+from,'Back to line','rowBtn'))
+  const rank=$('rank')
+  rank.value=String(from?0:lines.length-1)
+  rank.onchange=()=>{
+    const to=Number(rank.value)
+    const services=sim.rankService(s,from,to)
+    const next=sim.stats({...s,services},net)
+    const after=new Map(services.map((pair,i)=>[pair,next.transit.lines[i]]))
+    const status=r=>r.reason||(r.freight?'Hauling':r.riders+' riders')
+    const changes=lines.map((r,i)=>{
+      const result=after.get(s.services[i])
+      if(status(r)===status(result)) return ''
+      return line((r.freight?'Truck ':'Bus ')+(i+1),status(r)+' → '+status(result))
+    }).join('')
+    const output=['cash','food','ore','alloy','science'].map(k=>{
+      const delta=Math.round((next[k]-n[k])*100)/100
+      return delta?line(resources[k][1],value(k,(delta>0?'+':'')+delta+' / cycle')):''
+    }).join('')
+    $('forecast').innerHTML=line('Commuters',n.transit.riders+' → '+next.transit.riders)+
+      line('Truck deliveries to ports',n.transit.shipments+' → '+next.transit.shipments)+output+
+      (changes?'<p>Changes by current line number</p>'+changes:'<p>No change in loads at current demand.</p>')+
+      (from===to?'':button('rank:'+from+','+to,'Move to position '+(to+1),'primary'))
+  }
+  rank.onchange()
+}
 function newLine(i) {
   const home=s.blocks[i],pathTo=pathsFrom(home,net),truck=isProducer(home)
   const list=s.blocks.map((job,j)=>{
@@ -556,13 +587,14 @@ function act(action) {
     const ids=new Map(s.blocks.map((block,i)=>[block,i]))
     modal((l.freight?'Truck line ':'Bus line ')+(Number(t)+1),transitMap(s.blocks,net,n.transit,stopName,l)+'<p>'+stopName(l.a)+' → '+stopName(l.b)+'</p>'+
       (l.freight?line('Truck',l.reason||'Hauling'):line('Commuters',l.riders))+line('Highway tiles',l.path.length)+
+      (n.transit.lines.length>1?button('priorityPlan:'+t,'Preview dispatch priority','primary'):'')+
       l.path.map(r=>button('locate:'+ids.get(r),stopName(r)+' · '+(n.transit.loads.get(r)||0)+' / '+capacity(r)+icon(ChevronRight),'rowBtn')).join('')+
-      (Number(t)?button('first:'+t,'Give first priority','primary'):'')+
       button('disband:'+t,'Stop service','danger')+button('traffic','Back to network','rowBtn'))
   }
-  if(a==='first'||a==='disband') {
-    const [service]=s.services.splice(Number(t),1)
-    if(a==='first') s.services.unshift(service)
+  if(a==='priorityPlan') priorityPlanner(Number(t))
+  if(a==='rank'||a==='disband') {
+    if(a==='rank') s.services=sim.rankService(s,...t.split(',').map(Number))
+    else s.services.splice(Number(t),1)
     finish()
     trafficReport()
   }

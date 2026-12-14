@@ -73,6 +73,14 @@ export function stats(s,net=network(s)) {
   out.alloy+=out.product*out.efficiency
   return out
 }
+// Keep the service pairs intact so previews can match lines across rank changes.
+export function rankService(s,from,to) {
+  const services=s.services.slice()
+  const [pair]=services.splice(from,1)
+  services.splice(to,0,pair)
+  return services
+}
+
 const buyers=[
   ['Vesper colony','food',24,'alloy',6,360],
   ['Caldera yards','ore',30,'alloy',12,590],
