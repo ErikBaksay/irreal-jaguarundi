@@ -1,7 +1,7 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {Scene} from 'three'
-import {block,start,stats,network,loadSave,recycle,upgrade} from '../src/sim.js'
+import {block,start,stats,network,loadSave,recycle,upgrade,tick} from '../src/sim.js'
 import {addService} from '../src/transit.js'
 import {createHighways} from '../src/highways.js'
 import {meridian} from '../src/meridian.js'
@@ -17,7 +17,7 @@ test('roads serve workplaces, share capacity and restore service after reconnect
   assert.equal(addService(s,net,home,dock),undefined)
   assert.equal(addService(s,net,home,mine),undefined)
   assert.match(addService(s,net,home,dock),/already/)
-  assert.match(recycle(s,home),/bus/)
+  assert.match(recycle(s,home),/transport/)
   const n=stats(s)
   assert.deepEqual(n.transit.lines.map(l=>l.riders),[8,4])
   assert.equal(n.active.get(dock),1.65)
@@ -34,7 +34,7 @@ test('roads serve workplaces, share capacity and restore service after reconnect
   assert.equal(stats(s).transit.jobs.get(mine),5)
   assert.deepEqual(loadSave(JSON.stringify(s)),s)
   s.services.push(['1,1','1,0'])
-  assert.throws(()=>loadSave(JSON.stringify(s)),/bus line/)
+  assert.throws(()=>loadSave(JSON.stringify(s)),/transport line/)
 })
 
 test('Meridian buses reroute around closures and all vehicle transforms stay finite',()=>{
@@ -96,4 +96,44 @@ test('two-tile shuttle does not gridlock with local cars',()=>{
     }
     assert.ok(Math.max(...positions)-Math.min(...positions)>7)
   }
+})
+
+test('truck priority shares capacity with buses and increases port departures',()=>{
+  const s=start(true),home=s.blocks[1],dock=s.blocks[4]
+  const road=block('link',1,1),mine=block('mine',2,1)
+  s.blocks.push(road,mine)
+  dock.route=0
+  const net=network(s)
+  assert.equal(addService(s,net,home,dock),undefined)
+  assert.equal(addService(s,net,mine,dock),undefined)
+  assert.equal(stats(s).transit.lines[1].reason,'Road full')
+  s.services.reverse()
+  const t=stats(s).transit
+  assert.equal(t.riders,6)
+  assert.equal(t.loads.get(road),12)
+  assert.equal(t.shipments,1)
+  assert.deepEqual(loadSave(JSON.stringify(s)),s)
+  s.time=59
+  tick(s,net)
+  assert.equal(s.traded,3)
+  upgrade(s,road)
+  assert.equal(stats(s).transit.riders,8)
+})
+
+test('ore trucks boost extraction and processing within endpoint limits',()=>{
+  const s=start(true),dock=s.blocks[4]
+  const road=block('link',1,1),mine=block('mine',2,1),forge=block('forge',1,2)
+  s.blocks.push(road,mine,forge)
+  const net=network(s),base=stats(s)
+  assert.match(addService(s,net,forge,mine),/Incompatible/)
+  addService(s,net,mine,forge)
+  addService(s,net,mine,dock)
+  const n=stats(s)
+  assert.equal(n.transit.lines[1].reason,'Origin busy')
+  assert.equal(n.active.get(forge),base.active.get(forge)+.25)
+  assert.equal(n.active.get(mine),base.active.get(mine)+.25)
+  assert.equal(n.product,base.product+6)
+  assert.equal(n.input,base.input+7.5)
+  road.off=true
+  assert.equal(stats(s).transit.outbound.size,0)
 })

@@ -164,7 +164,7 @@ export function createHighways(scene) {
       if(!line.path.length) continue
       const path=line.path
       const road=path.length===1?[]:track(path.concat(path.slice(1,-1).reverse()))
-      fleet.bus.push({road,stop:path[0],offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
+      fleet[line.freight?'truck':'bus'].push({road,stop:path[0],offset:(.34+route*.618)%1,speed:2.86,color:line.color,route})
     }
     for(const [kind,vehicles] of Object.entries(fleet)) {
       if(!vehicles.length) continue
@@ -181,7 +181,8 @@ export function createHighways(scene) {
   }
   function advance(v,dt,lines) {
     const {road,route}=v
-    const enabled=route===undefined||lines[route]?.riders
+    const line=lines[route]
+    const enabled=route===undefined||line?.riders||(line?.freight&&!line.reason)
     if(!road.length) {
       // A shared curb stop needs only a short boarding interval.
       v.wait=(v.wait||0)-dt

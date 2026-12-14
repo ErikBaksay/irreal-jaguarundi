@@ -59,7 +59,8 @@ export function stats(s,net=network(s)) {
     const d=modules[b.type]
     const boosted=d.beside && net.near(b).some(n=>n.type===d.beside && out.active.has(n))
     if(boosted) out.linked++
-    const f=b.level*(1+(boosted?.25:0)+(out.transit.access.has(b)?.15:0))+(out.transit.jobs.get(b)||0)/16
+    const freight=(out.transit.outbound.get(b)||0)+(b.type==='forge'?out.transit.inbound.get(b)||0:0)
+    const f=freight*.25+b.level*(1+(boosted?.25:0)+(out.transit.access.has(b)?.15:0))+(out.transit.jobs.get(b)||0)/16
     out.active.set(b,f)
     out.count[b.type]=(out.count[b.type]||0)+1
     if(b.type==='dock') out.docks+=b.level
@@ -114,7 +115,7 @@ export function tick(s,net) {
     const order=s.freight&&currentFreight(s)
     for(const b of n.active.keys()) {
       if(b.type!=='dock') continue
-      const shipments=b.level+Number(n.transit.ports.has(b))
+      const shipments=b.level+Number(n.transit.ports.has(b))+(n.transit.inbound.get(b)||0)
       for(let i=0;i<shipments;i++) {
         if(s.freight&&shipFreight(s,order)) continue
         const route=b.route==='balance'?balanceRoute(s):b.route
@@ -220,7 +221,7 @@ function connected(s) {
   return seen.size===s.blocks.length
 }
 export function recycle(s,b) {
-  if(s.services?.some(pair=>pair.includes(key(b.x,b.z)))) return 'Remove attached bus lines first'
+  if(s.services?.some(pair=>pair.includes(key(b.x,b.z)))) return 'Remove attached transport lines first'
   if(b.type==='core') return 'Command must remain in place'
   const blocks=s.blocks.filter(n=>n!==b)
   if(!connected({blocks})) return 'Build another route before removing this link'

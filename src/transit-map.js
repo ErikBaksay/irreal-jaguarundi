@@ -20,7 +20,7 @@ export function transitMap(blocks,net,transit,name,focus) {
     if(!l.path.length) continue
     const points=[l.a,...l.path,l.b].map(point).join(' ')
     const color=l.online?'#'+l.color.toString(16).padStart(6,'0'):'#ff917e'
-    paths.push(`<polyline points="${points}" stroke="${color}" stroke-width="4" ${l.riders?'':'stroke-dasharray="4 5"'}/>`)
+    paths.push(`<polyline points="${points}" stroke="${color}" stroke-width="4" ${l.riders||l.freight&&!l.reason?'':'stroke-dasharray="4 5"'}/>`)
   }
   blocks.forEach((b,i)=>{
     if(b.x<left||b.x>right||b.z<top||b.z>bottom) return
@@ -48,5 +48,5 @@ export function transitMap(blocks,net,transit,name,focus) {
         <g fill="none" stroke-linejoin="round">${paths.join('')}</g>
       </svg>${buttons.join('')}
     </div></div>
-    <p class="mapKey">H · Home　 W · Work　 ! · Offline<br>Numbers show riders per tile. Tap a stop or road to inspect it.</p>`
+    <p class="mapKey">H · Home　 W · Work　 ! · Offline<br>Numbers show road use. Trucks take six spaces. Tap a stop or road to inspect it.</p>`
 }
